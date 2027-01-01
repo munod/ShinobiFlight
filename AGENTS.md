@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Current state
-- Specification in `docs/ShinobiFlight-PRD-v2.md` (Portuguese; source of truth, write docs/comments in Portuguese). Fase 1 implemented and validated on real hardware: PlatformIO project, MSPv1 codec/driver, `StickArbitrator`, host tests, FreeRTOS tasks (`Task_MSP_Bridge` 250 Hz prio 20 + `Task_Stick_Arbitrator` 1 kHz prio 24 pinned Core 1; `Task_Debug` prio 1 Core 0). Bench injection via MSP OVERRIDE validated (+20 µs roll echoed back by FC), then reverted to echo. TinyML/models/camera/crash/Web UI are not implemented yet.
+- Specification in `docs/ShinobiFlight-PRD-v2.md` (Portuguese; source of truth, write docs/comments in Portuguese). Fase 1 implemented and validated on real hardware: PlatformIO project, MSPv1/MSPv2 codec + driver, `StickArbitrator`, host tests, FreeRTOS tasks (`Task_MSP_Bridge` 250 Hz prio 20 + `Task_Stick_Arbitrator` 1 kHz prio 24 pinned Core 1; `Task_Debug` prio 1, placeholders `Task_TinyML_Inference` prio 2 and `Task_Blackbox_Logger` prio 1 Core 0). Bench injection via MSP OVERRIDE validated (+20 µs roll echoed back by FC), then reverted to echo. MSP2_SET_TEXT OSD custom message 0 ("SHINOBI OK"/"SHINOBI OVR") and 30 ms TWDT implemented. TinyML/models/camera/crash/Web UI are not implemented yet.
 - Hardware on bench (two USB devices):
   - FC: Betaflight **2026.12.2** / MSP API **1.49** on `OMNIBUSF4SD` (STM32F405, MPU6000, MAX7456 OSD, no SD). Receiver SBUS on UART1 bound (~111 Hz); battery 3S present (~11.9 V). Stable path `/dev/shinobi-fc` (udev rule `/etc/udev/rules.d/99-shinobiflight.rules`; ttyACM number changes on FC reboot).
   - ESP32-S3 N16R8 (rev v0.2, 8 MB PSRAM, 16 MB flash, CH343): `/dev/shinobi-esp32`. Flashing works over that port.
@@ -10,9 +10,9 @@
 ## Commands
 - PlatformIO is installed at `~/.local/bin/pio` (not on PATH).
 - Build: `~/.local/bin/pio run -e esp32-s3-devkitc-1`
-- Host tests (no hardware): `~/.local/bin/pio test -e native` (6 tests: arbitration invariants + MSPv1 codec).
+- Host tests (no hardware): `~/.local/bin/pio test -e native` (7 tests: arbitration invariants + MSPv1/MSPv2 codec).
 - Flash: `~/.local/bin/pio run -e esp32-s3-devkitc-1 -t upload --upload-port /dev/shinobi-esp32`
-- Serial debug: 115200 baud on `/dev/shinobi-esp32`; heartbeat every second: `[hb] bridge=250Hz ai=0 rx=... imu=... rc=... drop=... total=... fc=BTFL api=1.49`. Keep `ARDUINO_USB_CDC_ON_BOOT` off so `Serial` stays on the CH343 UART.
+- Serial debug: 115200 baud on `/dev/shinobi-esp32`; heartbeat every second: `[hb] bridge=250Hz ai=0 rx=... imu=... rc=... drop=... total=... fc=BTFL api=1.49 aux=... ovr=0/1 roll=base/sent/fb c0=inference/blackbox`. Keep `ARDUINO_USB_CDC_ON_BOOT` off so `Serial` stays on the CH343 UART.
 - FC CLI access: serial 115200 on `/dev/shinobi-fc` (backup `diff` before changes; never send `save` unless intended). Python with pyserial: `~/.local/share/uv/tools/platformio/bin/python`.
 
 ## Project facts / gotchas
@@ -24,6 +24,8 @@
 - **RC map gotcha:** FC `map = TAER1234`, so `MSP_SET_RAW_RC` payload must be in raw order **T,A,E,R** (not internal R,P,Y,T). Sending R,P,Y,T scrambles channels. While MSP OVERRIDE is active, `MSP_RC` returns overridden values for masked channels, so firmware holds the last raw pilot values; a real pilot-priority design needs a raw receiver tap (SBUS to a spare ESP32 UART — blocked on soldering for now) or another raw RC source.
 - `MspDriver` queues frames FIFO (size 16, ~4 KB); both RAW_IMU and RC requests are sent every 4 ms and parsed without drops (~500 frames/s). Keep the driver global/static: copying it as a local task variable overflows a 4 KB stack.
 - ESP32 Arduino `configMAX_PRIORITIES = 25`, so max valid task priority is **24** (higher asserts at task creation). Task stacks are 8192 bytes.
+- TWDT: Arduino starts with 5 s/idle-core0; setup reconfigures to 30 ms (`SHINOBI_TWDT_TIMEOUT_MS`, `trigger_panic=true`, `idle_core_mask=0`). Only `Task_MSP_Bridge` and `Task_Stick_Arbitrator` subscribe and call `esp_task_wdt_reset()` each loop; debug/placeholder tasks must NOT subscribe (they sleep > timeout). Note: after an ESP32 reset, FC override frames stop and Betaflight's RX MSP freshness guard (300 ms) controls fallback timing.
+- OSD: bridge sends `MSP2_SET_TEXT` custom message 0 (`MSP2TEXT_CUSTOM_MSG_0`, type byte + length byte + chars) every 5 s or on state change. Displaying it requires enabling the Custom Message 0 OSD element in the Betaflight/Configurator OSD layout; `osd_custom_text_uart` is a separate raw-text UART feature and is not used.
 - PRD names: `Task_MSP_Bridge`, `Task_Stick_Arbitrator`, `Task_TinyML_Inference`, `Task_Blackbox_Logger`, `Task_Event_Detector`; FC UART TX GPIO17 / RX GPIO18 @ 230400, 250 Hz bridge.
 - Product: edge-AI copilot for 5" FPV freestyle; Betaflight PID loop untouched; ESP32 reads `MSP_RAW_IMU`/`MSP_RC` and injects `MSP_SET_RAW_RC`.
 

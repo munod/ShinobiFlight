@@ -1,6 +1,7 @@
 #include "msp_driver.h"
 
 #include <Arduino.h>
+#include <string.h>
 
 #include "config.h"
 
@@ -46,6 +47,25 @@ bool MspDriver::sendRawRc(const uint16_t *channels, uint8_t channelCount) {
         mspWriteU16Le(&payload[i * 2], channels[i]);
     }
     return sendFrame(MSP_SET_RAW_RC, payload, static_cast<uint8_t>(channelCount * 2));
+}
+
+bool MspDriver::sendV2(uint16_t cmd, const uint8_t *payload, uint16_t payloadLen) {
+    const size_t len =
+        mspV2Encode(cmd, payload, payloadLen, encodeBuffer, sizeof(encodeBuffer), true);
+    if (len == 0) return false;
+    fcSerial.write(encodeBuffer, len);
+    return true;
+}
+
+bool MspDriver::sendSetText(uint8_t textType, const char *text) {
+    if (text == nullptr) return false;
+    uint8_t payload[2 + SHINOBI_OSD_TEXT_MAX_LEN];
+    size_t len = strlen(text);
+    if (len > SHINOBI_OSD_TEXT_MAX_LEN) len = SHINOBI_OSD_TEXT_MAX_LEN;
+    payload[0] = textType;
+    payload[1] = static_cast<uint8_t>(len);
+    memcpy(&payload[2], text, len);
+    return sendV2(MSP2_SET_TEXT, payload, static_cast<uint16_t>(2 + len));
 }
 
 bool MspDriver::takeFrame(MspFrame &out) {

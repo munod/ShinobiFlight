@@ -124,6 +124,33 @@ void test_msp_v1_rejects_bad_checksum() {
     TEST_ASSERT_FALSE(got);
 }
 
+void test_msp_v2_set_text_encode() {
+    const char *text = "SHINOBI OK";
+    const uint8_t textLen = 10;
+    uint8_t payload[2 + 10];
+    payload[0] = MSP2TEXT_CUSTOM_MSG_0;
+    payload[1] = textLen;
+    memcpy(&payload[2], text, textLen);
+
+    uint8_t buf[32];
+    const size_t len = mspV2Encode(MSP2_SET_TEXT, payload, sizeof(payload), buf, sizeof(buf), true);
+    TEST_ASSERT_EQUAL_UINT32(9 + sizeof(payload), len);
+    TEST_ASSERT_EQUAL_UINT8('$', buf[0]);
+    TEST_ASSERT_EQUAL_UINT8('X', buf[1]);
+    TEST_ASSERT_EQUAL_UINT8('<', buf[2]);
+    TEST_ASSERT_EQUAL_UINT8(0x07, buf[4]);  // 0x3007 little endian
+    TEST_ASSERT_EQUAL_UINT8(0x30, buf[5]);
+    TEST_ASSERT_EQUAL_UINT8(0x0C, buf[6]);  // payload length 12
+    TEST_ASSERT_EQUAL_UINT8(0x00, buf[7]);
+    TEST_ASSERT_EQUAL_UINT8(MSP2TEXT_CUSTOM_MSG_0, buf[8]);
+
+    uint8_t expectedCrc = 0;
+    for (size_t i = 3; i < 8 + sizeof(payload); i++) {
+        expectedCrc = mspCrc8DvbS2(expectedCrc, buf[i]);
+    }
+    TEST_ASSERT_EQUAL_UINT8(expectedCrc, buf[len - 1]);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_override_disabled_passes_pilot_untouched);
@@ -132,5 +159,6 @@ int main(int, char **) {
     RUN_TEST(test_correction_is_clamped_and_slew_limited);
     RUN_TEST(test_msp_v1_round_trip);
     RUN_TEST(test_msp_v1_rejects_bad_checksum);
+    RUN_TEST(test_msp_v2_set_text_encode);
     return UNITY_END();
 }

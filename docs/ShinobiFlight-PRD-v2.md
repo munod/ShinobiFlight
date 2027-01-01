@@ -141,6 +141,8 @@ save
   * No Betaflight, `MSP_RC` responde na ordem interna R,P,Y,T, mas `MSP_SET_RAW_RC` usa a ordem raw do receiver; com `map TAER1234` o payload deve ser **T,A,E,R**.
   * Enquanto MSP OVERRIDE está ativo, `MSP_RC` devolve os valores sobrescritos dos canais mascarados, não os sticks brutos. Para prioridade absoluta ao piloto é necessário ler o SBUS do receiver em paralelo por uma UART livre do ESP32 (tap) ou fonte raw equivalente; na ausência disso, o firmware mantém os últimos valores do piloto durante o override (somente bancada).
   * A task SERIAL do Betaflight limita o MSP a `serial_update_rate_hz` (padrão 100 Hz); para o bridge de 250 Hz usar 500 Hz.
+  * OSD validado no firmware: `MSP2_SET_TEXT` (custom message 0, tipo `7`) envia "SHINOBI OK"/"SHINOBI OVR"; para aparecer no vídeo é preciso habilitar o elemento OSD "Custom Message 0" no Betaflight Configurator. `osd_custom_text_uart` é um recurso separado de UART dedicada e não é usado.
+  * TWDT configurado para 30 ms; apenas `Task_MSP_Bridge` e `Task_Stick_Arbitrator` resetam o watchdog. Após reset do ESP32, a frescura de 300 ms do MSP Override no Betaflight controla o retorno aos canais do receiver.
 
 ---
 

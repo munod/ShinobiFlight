@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -39,6 +40,8 @@ struct SharedState {
     uint32_t rawImuFrames;
     uint32_t rcFrames;
     uint32_t droppedFrames;
+    uint32_t inferenceLoops;
+    uint32_t blackboxLoops;
 };
 
 portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
@@ -47,6 +50,10 @@ SharedState shared = {};
 void taskMspBridge(void *) {
     TickType_t lastWake = xTaskGetTickCount();
     uint32_t lastProbeMs = 0;
+    uint32_t lastOsdMs = 0;
+    char lastOsd[SHINOBI_OSD_TEXT_MAX_LEN + 1] = {0};
+
+    esp_task_wdt_add(nullptr);
 
     // Keep the driver global: its 16-slot frame queue is too large for a
     // 4 KB task stack.
@@ -149,6 +156,23 @@ void taskMspBridge(void *) {
                                           out.channels.pitch, out.channels.yaw};
             msp.sendRawRc(channels, 4);
         }
+
+        // Update OSD custom message 0 with link/override status.
+        if (gotVariant && gotApiVersion) {
+            const char *desired = overrideOn ? "SHINOBI OVR" : "SHINOBI OK";
+            const uint32_t nowMs = millis();
+            if (strcmp(lastOsd, desired) != 0 || (nowMs - lastOsdMs) >= SHINOBI_OSD_REFRESH_MS) {
+                if (msp.sendSetText(static_cast<uint8_t>(MSP2TEXT_CUSTOM_MSG_0 +
+                                                         SHINOBI_OSD_CUSTOM_MSG_INDEX),
+                                    desired)) {
+                    strncpy(lastOsd, desired, sizeof(lastOsd) - 1);
+                    lastOsd[sizeof(lastOsd) - 1] = 0;
+                    lastOsdMs = nowMs;
+                }
+            }
+        }
+
+        esp_task_wdt_reset();
     }
 }
 
@@ -158,6 +182,8 @@ void taskStickArbitrator(void *) {
     bool overrideSwitch = false;
     uint16_t lastSeq = 0;
     uint16_t lastFcRoll = 1500;
+
+    esp_task_wdt_add(nullptr);
 
     for (;;) {
         uint16_t rcCopy[SHINOBI_RC_CHANNELS] = {0};
@@ -202,7 +228,28 @@ void taskStickArbitrator(void *) {
         shared.fbRoll = lastFcRoll;
         portEXIT_CRITICAL(&stateMux);
 
+        esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+
+// Core 0 placeholders for Fase 3 (TinyML) and Fase 2 (Blackbox).
+// They do not subscribe to the TWDT because they may sleep > timeout.
+void taskTinyMlInference(void *) {
+    for (;;) {
+        portENTER_CRITICAL(&stateMux);
+        shared.inferenceLoops++;
+        portEXIT_CRITICAL(&stateMux);
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+void taskBlackboxLogger(void *) {
+    for (;;) {
+        portENTER_CRITICAL(&stateMux);
+        shared.blackboxLoops++;
+        portEXIT_CRITICAL(&stateMux);
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
 
@@ -220,7 +267,7 @@ void taskDebug(void *) {
         const bool linked = snap.gotVariant && snap.gotApiVersion;
         Serial.printf(
             "[hb] bridge=%dHz ai=%d rx=%lu/s imu=%lu rc=%lu drop=%lu total=%lu fc=%s api=%u.%u "
-            "aux=%u,%u,%u,%u,%u ovr=%d roll=%u/%u/%u\n",
+            "aux=%u,%u,%u,%u,%u ovr=%d roll=%u/%u/%u c0=%lu/%lu\n",
             SHINOBI_BRIDGE_HZ, 0, static_cast<unsigned long>(rxRate),
             static_cast<unsigned long>(snap.rawImuFrames),
             static_cast<unsigned long>(snap.rcFrames),
@@ -234,7 +281,9 @@ void taskDebug(void *) {
             static_cast<unsigned>(snap.rcChannels[7]),
             static_cast<unsigned>(snap.rcChannels[8]), snap.overrideSwitch ? 1 : 0,
             static_cast<unsigned>(snap.pilotRollBase), static_cast<unsigned>(snap.sentRoll),
-            static_cast<unsigned>(snap.fbRoll));
+            static_cast<unsigned>(snap.fbRoll),
+            static_cast<unsigned long>(snap.inferenceLoops),
+            static_cast<unsigned long>(snap.blackboxLoops));
     }
 }
 
@@ -266,12 +315,28 @@ void setup() {
     shared.sentRoll = 1500;
     shared.fbRoll = 1500;
 
+    // Tighten the task watchdog to the PRD's 30 ms budget. The two real-time
+    // tasks subscribe and reset it every cycle; the debug/core-0 placeholder
+    // tasks are not subscribed.
+    esp_task_wdt_config_t twdtConfig = {};
+    twdtConfig.timeout_ms = SHINOBI_TWDT_TIMEOUT_MS;
+    twdtConfig.idle_core_mask = 0;
+    twdtConfig.trigger_panic = true;
+    esp_err_t twdtErr = esp_task_wdt_reconfigure(&twdtConfig);
+    if (twdtErr == ESP_ERR_INVALID_STATE) {
+        esp_task_wdt_init(&twdtConfig);
+    }
+
     // ESP32 Arduino has configMAX_PRIORITIES = 25, so the highest usable
     // priority is 24.
     xTaskCreatePinnedToCore(taskStickArbitrator, "Task_Stick_Arbitrator", 8192, nullptr, 24,
                             nullptr, 1);
     xTaskCreatePinnedToCore(taskMspBridge, "Task_MSP_Bridge", 8192, nullptr, 20, nullptr, 1);
     xTaskCreatePinnedToCore(taskDebug, "Task_Debug", 8192, nullptr, 1, nullptr, 0);
+    xTaskCreatePinnedToCore(taskTinyMlInference, "Task_TinyML_Inference", 8192, nullptr, 2,
+                            nullptr, 0);
+    xTaskCreatePinnedToCore(taskBlackboxLogger, "Task_Blackbox_Logger", 8192, nullptr, 1, nullptr,
+                            0);
 }
 
 void loop() { vTaskDelay(pdMS_TO_TICKS(1000)); }

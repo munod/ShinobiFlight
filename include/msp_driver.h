@@ -13,6 +13,9 @@ public:
     bool sendFrame(uint8_t cmd, const uint8_t *payload, uint8_t payloadLen);
     bool sendRequest(uint8_t cmd);
     bool sendRawRc(const uint16_t *channels, uint8_t channelCount);
+    bool sendV2(uint16_t cmd, const uint8_t *payload, uint16_t payloadLen);
+    // Set an OSD custom message (MSP2_SET_TEXT); textType 7..10 = CUSTOM_MSG 0..3.
+    bool sendSetText(uint8_t textType, const char *text);
 
     // Pop the oldest received frame (FIFO order preserved).
     bool takeFrame(MspFrame &out);

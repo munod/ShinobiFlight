@@ -31,3 +31,11 @@
 
 // Serial debug speed (CH343 USB-UART on the devkit).
 #define SHINOBI_DEBUG_BAUD 115200
+
+// Task watchdog timeout (ms). Real-time tasks reset it every cycle.
+#define SHINOBI_TWDT_TIMEOUT_MS 30
+
+// OSD custom message status string (MSP2_SET_TEXT, max 16 chars).
+#define SHINOBI_OSD_CUSTOM_MSG_INDEX 0
+#define SHINOBI_OSD_TEXT_MAX_LEN 16
+#define SHINOBI_OSD_REFRESH_MS 5000

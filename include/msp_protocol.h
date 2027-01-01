@@ -23,6 +23,51 @@
 
 #define MSP_V1_MAX_PAYLOAD 255
 
+// MSPv2 framing / commands.
+#define MSP_V2_MAGIC 'X'
+#define MSP2_SET_TEXT 0x3007
+#define MSP2TEXT_CUSTOM_MSG_0 7
+#define MSP2TEXT_CUSTOM_MSG_COUNT 4
+
+inline uint8_t mspCrc8DvbS2(uint8_t crc, uint8_t byte) {
+    crc ^= byte;
+    for (int i = 0; i < 8; i++) {
+        if (crc & 0x80) {
+            crc = static_cast<uint8_t>((crc << 1) ^ 0xD5);
+        } else {
+            crc = static_cast<uint8_t>(crc << 1);
+        }
+    }
+    return crc;
+}
+
+// Serialize an MSPv2 native frame:
+// '$X<', flags(1), cmd(2 LE), size(2 LE), payload, crc8_dvb_s2.
+inline size_t mspV2Encode(uint16_t cmd, const uint8_t *payload, uint16_t payloadLen,
+                         uint8_t *out, size_t outCapacity, bool toFc = true) {
+    const size_t frameLen = 9u + payloadLen;
+    if (out == nullptr || outCapacity < frameLen) {
+        return 0;
+    }
+    out[0] = MSP_V1_FRAME_START;
+    out[1] = MSP_V2_MAGIC;
+    out[2] = toFc ? MSP_V1_DIRECTION_TO_FC : MSP_V1_DIRECTION_FROM_FC;
+    out[3] = 0;  // flags
+    out[4] = static_cast<uint8_t>(cmd & 0xFF);
+    out[5] = static_cast<uint8_t>((cmd >> 8) & 0xFF);
+    out[6] = static_cast<uint8_t>(payloadLen & 0xFF);
+    out[7] = static_cast<uint8_t>((payloadLen >> 8) & 0xFF);
+    if (payloadLen > 0 && payload != nullptr) {
+        memcpy(&out[8], payload, payloadLen);
+    }
+    uint8_t crc = 0;
+    for (size_t i = 3; i < 8u + payloadLen; i++) {
+        crc = mspCrc8DvbS2(crc, out[i]);
+    }
+    out[8 + payloadLen] = crc;
+    return frameLen;
+}
+
 struct MspFrame {
     uint8_t cmd;
     uint8_t payload[MSP_V1_MAX_PAYLOAD];
