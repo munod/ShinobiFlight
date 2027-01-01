@@ -33,7 +33,7 @@ O ESP32-S3 atua como companion computer conectado ao Betaflight via MSP na UART6
 | `Task_MSP_Bridge` | 1 | 20 | 4 ms (250 Hz) | Poll/parse MSP, requests `RAW_IMU`/`RC`, envia `SET_RAW_RC` se override, envia `MSP2_SET_TEXT` |
 | `Task_Debug` | 0 | 1 | 1000 ms | Heartbeat serial |
 | `Task_WebUi` | 0 | 1 | 20 ms (poll) | SoftAP + servidor HTTP somente desarmado |
-| `Task_TinyML_Inference` | 0 | 2 | 100 ms | Placeholder (contador `inferenceLoops`) |
+| `Task_TinyML_Inference` | 0 | 2 | 4 ms (~250 Hz) | Drena fila de amostras, alimenta `MlEngine` (janela 100 ms), extrai features e executa stub de inferência |
 | `Task_Blackbox_Logger` | 0 | 1 | 1000 ms | Placeholder (contador `blackboxLoops`); captura de amostras é feita no bridge |
 
 Observações:
@@ -104,6 +104,17 @@ Solução planejada: ler o sinal **SBUS** do receiver em paralelo com uma UART l
   - `GET /download.csv` — streaming em chunks com cabeçalho `timestamp_ms,gyro_x,gyro_y,gyro_z,acc_x,acc_y,acc_z,roll,pitch,yaw,throttle`;
   - `POST /api/clear` — limpa o log.
 - Ao detectar armação, a task para o servidor, desliga o softAP, coloca `WiFi.mode(WIFI_OFF)` e chama `esp_wifi_stop()`.
+
+## Fase 3: pipeline de inferência (esqueleto)
+
+- O `Task_MSP_Bridge` publica cada amostra de 250 Hz (`MlSample`: `gyro[3]`, `acc[3]`, `rc[4]`) em uma fila circular de **64 amostras** (`mlQueue`, `mlWriteSeq`) sob seção crítica. Se o consumidor atrasar, as mais antigas são descartadas.
+- `Task_TinyML_Inference` (Core 0, ~4 ms) drena a fila, alimenta o `MlEngine` (`include/ml_engine.h`, `src/ml_engine.cpp`) e, quando a janela deslizante de **25 amostras (100 ms a 250 Hz)** está cheia:
+  - extrai **14 features**: média e desvio-padrão de gyro XYZ e acc XYZ, RMS do gyro e roll normalizado (placeholder);
+  - executa `MlEngine::infer()` — atualmente um **stub que retorna correção zero** (`shared.ai` permanece zero, modo echo seguro);
+  - mede o tempo em µs e publica `inferenceUs`, `inferenceLoops` e `shared.ai`.
+- O heartbeat expõe `c0=<inferenceLoops>/<blackboxLoops>` e `ml=<inferenceUs>us` (~15 µs para o stub em bancada).
+- `src/ml_engine.cpp` é C++ puro, compilado também no env `native`, com teste de janela/features em `test/test_arbitrator.cpp`.
+- **Pendente:** integrar TFLite Micro/ESP-DL, carregar modelo `.tflite` (flash/LittleFS/PSRAM), definir contrato de saída (roll/pitch/yaw/throttle em µs), treinar/quantizar o modelo com logs coletados e validar em bancada. Nada atua em voo até o tap SBUS e a validação de latência.
 
 ## Regras de segurança no código
 

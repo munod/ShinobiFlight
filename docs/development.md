@@ -13,7 +13,7 @@
 # Build firmware ESP32-S3 N16R8
 ~/.local/bin/pio run -e esp32-s3-devkitc-1
 
-# Testes unitários no host (7 testes; sem hardware)
+# Testes unitários no host (8 testes; sem hardware)
 ~/.local/bin/pio test -e native
 
 # Flash via UART CH343 do ESP32
@@ -24,7 +24,7 @@ stty -F /dev/shinobi-esp32 115200 raw -echo
 cat /dev/shinobi-esp32
 ```
 
-O env `native` compila somente `src/stick_arbitrator.cpp` (via `build_src_filter` no `platformio.ini`) e os headers em `include/`. Mantenha lógica testável no host livre de headers do Arduino; se adicionar outro `.cpp` testável, inclua-o em `build_src_filter`.
+O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` (via `build_src_filter` no `platformio.ini`) e os headers em `include/`. Mantenha lógica testável no host livre de headers do Arduino; se adicionar outro `.cpp` testável, inclua-o em `build_src_filter`.
 
 ## Estrutura do firmware
 
@@ -47,7 +47,8 @@ O env `native` compila somente `src/stick_arbitrator.cpp` (via `build_src_filter
 - `roll`: `base` (piloto segurado), `sent` (enviado via `MSP_SET_RAW_RC`) e `fb` (lido de volta via `MSP_RC`).
 - `arm`: estado detectado da chave de ARM (AUX1/rc index 4 ≥ 1700 µs).
 - `log`: número de amostras gravadas no buffer PSRAM (cresce a ~250/s quando `arm=1` ou `ovr=1`).
-- `c0`: contadores das tasks placeholder do Core 0 (`inferenceLoops`/`blackboxLoops`).
+- `c0`: contadores das tasks do Core 0 (`inferenceLoops`/`blackboxLoops`).
+- `ml`: tempo da última inferência placeholder em microssegundos (`inferenceUs`; ~15 µs).
 
 ## Web UI (Fase 2)
 
@@ -61,6 +62,14 @@ POST /api/clear      limpa o buffer de log
 ```
 
 O log grava ~250 amostras/s (24 bytes cada) na PSRAM (4 MB, ~11,6 min). Em bancada sem hélices, `SHINOBI_LOG_WHILE_OVERRIDE` permite gravar com o override ativo sem armar.
+
+### Validação do CSV (bancada)
+
+Log baixado em 2027-01-01:
+- 7,2 MB, **173.088 amostras**, duração 723,6 s (~12 min), buffer próximo de encher (capacidade 174.762).
+- Colunas: `timestamp_ms,gyro_x,gyro_y,gyro_z,acc_x,acc_y,acc_z,roll,pitch,yaw,throttle`.
+- Fora 3 lacunas de pausa (13 ms, 20,444 s e 10,852 s — períodos sem gravação), o intervalo é exatamente **4,0 ms → 250,0 Hz**.
+- Dados estáticos de bancada (sem movimento): giro baixo, `acc_z ≈ 2046` (~1 g), sticks ≈ 1500/1000.
 
 ## Acesso ao CLI do FC
 

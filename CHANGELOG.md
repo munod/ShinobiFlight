@@ -6,6 +6,8 @@ Todas as mudanças notáveis do ShinobiFlight são registradas aqui. O formato s
 
 ### Adicionado
 - **Fase 2 (base):** logger de telemetria em PSRAM (4 MB, ~174k amostras, 24 B/amostra: timestamp, giro, acelerômetro e sticks a 250 Hz) e Web UI em softAP `ShinobiFlight` (`/`, `/api/status`, `/download.csv`, `/api/clear`), ativa somente quando desarmado; Wi‑Fi desligado ao armar.
+- **Fase 2 (validação):** download CSV testado em bancada — 7,2 MB, 173.088 amostras, 723,6 s, taxa exata de 250,0 Hz fora 3 lacunas de pausa.
+- **Fase 3 (esqueleto):** fila de amostras 250 Hz, `MlEngine` com janela deslizante de 100 ms (25 amostras), 14 features e inferência stub zero-output na `Task_TinyML_Inference` (~15 µs/ciclo); novo teste unitário de janela/features (8 testes no total).
 - Documentação completa do projeto: `README.md`, `docs/architecture.md`, `docs/hardware.md`, `docs/development.md`, `docs/troubleshooting.md` e este `CHANGELOG.md` (atualizados com a Fase 2).
 - Repositório Git remoto (`git@github.com:munod/ShinobiFlight.git`) com `.gitignore`.
 

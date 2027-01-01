@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include "ml_engine.h"
 #include "msp_protocol.h"
 #include "stick_arbitrator.h"
 
@@ -151,6 +152,33 @@ void test_msp_v2_set_text_encode() {
     TEST_ASSERT_EQUAL_UINT8(expectedCrc, buf[len - 1]);
 }
 
+void test_ml_engine_window_and_features() {
+    MlEngine engine;
+    MlSample sample = {};
+    sample.gyro[0] = 100;
+    sample.acc[2] = 2000;
+    sample.rc[0] = 1500;
+    for (size_t i = 0; i < MlEngine::WindowSize - 1; i++) {
+        engine.push(sample);
+        TEST_ASSERT_FALSE(engine.ready());
+    }
+    engine.push(sample);
+    TEST_ASSERT_TRUE(engine.ready());
+    TEST_ASSERT_EQUAL_UINT32(MlEngine::WindowSize, engine.count());
+
+    float features[MlEngine::FeatureCount];
+    engine.extractFeatures(features);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, features[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, features[3]);  // zero gyro variance
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2000.0f, features[8]);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, features[13]);  // centered roll
+
+    const MlResult result = engine.infer();
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_EQUAL_INT16(0, result.correction[i]);
+    }
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_override_disabled_passes_pilot_untouched);
@@ -160,5 +188,6 @@ int main(int, char **) {
     RUN_TEST(test_msp_v1_round_trip);
     RUN_TEST(test_msp_v1_rejects_bad_checksum);
     RUN_TEST(test_msp_v2_set_text_encode);
+    RUN_TEST(test_ml_engine_window_and_features);
     return UNITY_END();
 }

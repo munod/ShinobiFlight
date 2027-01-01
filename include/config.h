@@ -49,3 +49,8 @@
 #define SHINOBI_LOG_WHILE_OVERRIDE 1
 #define SHINOBI_AP_SSID "ShinobiFlight"
 #define SHINOBI_AP_PASSWORD "shinobiflight"
+
+// Fase 3: TinyML skeleton (sliding window of 25 samples = 100 ms at 250 Hz).
+#define SHINOBI_ML_WINDOW_SAMPLES 25
+#define SHINOBI_ML_QUEUE_SIZE 64
+#define SHINOBI_ML_FEATURE_COUNT 14

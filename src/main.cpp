@@ -7,6 +7,7 @@
 #include <freertos/task.h>
 
 #include "config.h"
+#include "ml_engine.h"
 #include "msp_driver.h"
 #include "stick_arbitrator.h"
 #include "telemetry_log.h"
@@ -45,7 +46,11 @@ struct SharedState {
     uint32_t rcFrames;
     uint32_t droppedFrames;
     uint32_t inferenceLoops;
+    uint32_t inferenceUs;
     uint32_t blackboxLoops;
+
+    MlSample mlQueue[SHINOBI_ML_QUEUE_SIZE];
+    uint32_t mlWriteSeq;
 };
 
 portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
@@ -174,11 +179,23 @@ void taskMspBridge(void *) {
             msp.sendRawRc(channels, 4);
         }
 
-        // Fase 2 telemetry logger: 250 Hz samples of gyro/acc + pilot sticks.
-        if (haveImu && haveRc && (armedOn || (SHINOBI_LOG_WHILE_OVERRIDE && overrideOn))) {
+        // Feed the inference queue and (when enabled) the telemetry logger.
+        if (haveImu && haveRc) {
             const uint16_t sticks[4] = {pilotSnap.roll, pilotSnap.pitch, pilotSnap.yaw,
                                         pilotSnap.throttle};
-            telemetryLog.add(millis(), lastGyro, lastAcc, sticks);
+            MlSample sample = {};
+            memcpy(sample.gyro, lastGyro, sizeof(sample.gyro));
+            memcpy(sample.acc, lastAcc, sizeof(sample.acc));
+            memcpy(sample.rc, sticks, sizeof(sample.rc));
+            portENTER_CRITICAL(&stateMux);
+            const uint32_t idx = shared.mlWriteSeq % SHINOBI_ML_QUEUE_SIZE;
+            shared.mlQueue[idx] = sample;
+            shared.mlWriteSeq++;
+            portEXIT_CRITICAL(&stateMux);
+
+            if (armedOn || (SHINOBI_LOG_WHILE_OVERRIDE && overrideOn)) {
+                telemetryLog.add(millis(), lastGyro, lastAcc, sticks);
+            }
         }
 
         // Update OSD custom message 0 with link/override status.
@@ -261,14 +278,43 @@ void taskStickArbitrator(void *) {
     }
 }
 
-// Core 0 placeholders for Fase 3 (TinyML) and Fase 2 (Blackbox).
-// They do not subscribe to the TWDT because they may sleep > timeout.
+// Core 0 TinyML skeleton: drains the 250 Hz sample queue into a 100 ms
+// sliding window, extracts features and runs the placeholder inference.
+// It does not subscribe to the TWDT because it may sleep > timeout.
 void taskTinyMlInference(void *) {
+    MlEngine engine;
+    uint32_t readSeq = 0;
     for (;;) {
         portENTER_CRITICAL(&stateMux);
+        const uint32_t writeSeq = shared.mlWriteSeq;
+        if (writeSeq - readSeq > SHINOBI_ML_QUEUE_SIZE) {
+            readSeq = writeSeq - SHINOBI_ML_QUEUE_SIZE;
+        }
+        while (readSeq < writeSeq) {
+            const MlSample &sample = shared.mlQueue[readSeq % SHINOBI_ML_QUEUE_SIZE];
+            engine.push(sample);
+            readSeq++;
+        }
+        portEXIT_CRITICAL(&stateMux);
+
+        uint32_t inferenceUs = 0;
+        MlResult result = {};
+        if (engine.ready()) {
+            const uint32_t t0 = micros();
+            result = engine.infer();
+            inferenceUs = micros() - t0;
+        }
+
+        portENTER_CRITICAL(&stateMux);
+        shared.ai.roll = result.correction[0];
+        shared.ai.pitch = result.correction[1];
+        shared.ai.yaw = result.correction[2];
+        shared.ai.throttle = result.correction[3];
+        shared.inferenceUs = inferenceUs;
         shared.inferenceLoops++;
         portEXIT_CRITICAL(&stateMux);
-        vTaskDelay(pdMS_TO_TICKS(100));
+
+        vTaskDelay(pdMS_TO_TICKS(4));
     }
 }
 
@@ -295,7 +341,7 @@ void taskDebug(void *) {
         const bool linked = snap.gotVariant && snap.gotApiVersion;
         Serial.printf(
             "[hb] bridge=%dHz ai=%d rx=%lu/s imu=%lu rc=%lu drop=%lu total=%lu fc=%s api=%u.%u "
-            "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu\n",
+            "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu ml=%luus\n",
             SHINOBI_BRIDGE_HZ, 0, static_cast<unsigned long>(rxRate),
             static_cast<unsigned long>(snap.rawImuFrames),
             static_cast<unsigned long>(snap.rcFrames),
@@ -312,7 +358,8 @@ void taskDebug(void *) {
             static_cast<unsigned>(snap.sentRoll), static_cast<unsigned>(snap.fbRoll),
             static_cast<unsigned long>(telemetryLog.sampleCount()),
             static_cast<unsigned long>(snap.inferenceLoops),
-            static_cast<unsigned long>(snap.blackboxLoops));
+            static_cast<unsigned long>(snap.blackboxLoops),
+            static_cast<unsigned long>(snap.inferenceUs));
     }
 }
 

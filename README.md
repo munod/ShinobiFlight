@@ -16,8 +16,9 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
   - Core 0: `Task_Debug` (1 Hz) e placeholders `Task_TinyML_Inference` / `Task_Blackbox_Logger`.
 - `MSP2_SET_TEXT`: envia mensagem customizada para o OSD (`SHINOBI OK` / `SHINOBI OVR`).
 - Watchdog TWDT configurado para **30 ms** nas tasks de tempo real.
-- **Fase 2 iniciada:** logger de telemetria em PSRAM (4 MB, 250 Hz, 24 B/amostra) gravando giro/aceleração + sticks quando armado (ou em bancada com override ativo) e Web UI em softAP somente quando desarmado.
-- 7 testes unitários hospedeiros (arbitragem + codecs MSP v1/v2).
+- **Fase 2 validada:** logger de telemetria em PSRAM (4 MB, 250 Hz, 24 B/amostra) gravando giro/aceleração + sticks quando armado (ou em bancada com override ativo) e Web UI em softAP somente quando desarmado; CSV baixado e validado (173.088 amostras, ~12 min, taxa 250 Hz fora 3 lacunas de pausa).
+- **Fase 3 (esqueleto):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras) e 14 features no `MlEngine`; inferência placeholder com saída zero na `Task_TinyML_Inference` (~15 µs por ciclo). Runtime TFLite Micro/ESP-DL e modelo treinado ainda não integrados.
+- 8 testes unitários hospedeiros (arbitragem + codecs MSP v1/v2 + janela/features ML).
 
 ## Hardware de bancada
 
@@ -89,7 +90,7 @@ stty -F /dev/shinobi-esp32 115200 raw -echo && cat /dev/shinobi-esp32
 Heartbeat esperado:
 
 ```text
-[hb] bridge=250Hz ai=0 rx=~500/s imu=... rc=... drop=0 total=... fc=BTFL api=1.49 aux=... ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=inference/blackbox
+[hb] bridge=250Hz ai=0 rx=~500/s imu=... rc=... drop=0 total=... fc=BTFL api=1.49 aux=... ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=inference/blackbox ml=<us>
 ```
 
 ### Web UI de telemetria (somente desarmado)
@@ -119,18 +120,22 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 │   ├── hardware.md                # Bancada, pinout, configuração do Betaflight
 │   └── troubleshooting.md         # Diagnóstico de falhas comuns
 ├── include/
-│   ├── config.h                   # Pinos, baudrate, deadbands, limites, OSD/TWDT
+│   ├── config.h                   # Pinos, baudrate, deadbands, limites, OSD/TWDT, ML, Web UI
+│   ├── ml_engine.h                # Janela deslizante, features e stub de inferência
 │   ├── msp_driver.h               # Transporte MSP não-bloqueante (fila FIFO)
 │   ├── msp_protocol.h             # Codecs MSPv1 e MSPv2 + CRC8 DVB-S2
-│   └── stick_arbitrator.h         # Mistura piloto/IA com prioridade ao piloto
+│   ├── stick_arbitrator.h         # Mistura piloto/IA com prioridade ao piloto
+│   ├── telemetry_log.h            # Buffer de telemetria (PSRAM)
+│   └── web_ui.h                   # Task da Web UI/softAP
 ├── src/
-│   ├── main.cpp                   # Tasks FreeRTOS, logger, OSD status, TWDT
+│   ├── main.cpp                   # Tasks FreeRTOS, logger, ML pipeline, OSD, TWDT
+│   ├── ml_engine.cpp              # Features + inferência placeholder
 │   ├── msp_driver.cpp             # UART do FC e envio de frames
 │   ├── stick_arbitrator.cpp       # Implementação do árbitro de sticks
 │   ├── telemetry_log.cpp          # Buffer de telemetria em PSRAM
 │   └── web_ui.cpp                 # SoftAP + Web UI/CSV (somente desarmado)
 └── test/
-    └── test_arbitrator.cpp        # Testes Unity (arbitragem + MSP v1/v2)
+    └── test_arbitrator.cpp        # Testes Unity (arbitragem, MSP v1/v2, ML)
 ```
 
 ## Limitações conhecidas
@@ -139,14 +144,15 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 - **Mapa RC do FC:** o FC está com `map TAER1234`; por isso o payload de `MSP_SET_RAW_RC` deve ir em ordem raw **T,A,E,R** (enquanto `MSP_RC` responde em ordem interna R,P,Y,T). Se o mapa do FC mudar, ajuste o firmware.
 - **OSD:** `MSP2_SET_TEXT` já é enviado, mas a mensagem só aparece se o elemento **Custom Message 0** estiver habilitado no OSD do Betaflight. `osd_custom_text_uart` é um recurso separado (UART dedicada) e não é usado.
 - **Watchdog/retorno ao receiver:** o TWDT reinicia o ESP32 em ~30 ms se as tasks travar; após o reset, os frames MSP param e o Betaflight volta aos canais do receiver quando a janela de frescura de 300 ms do override expira.
-- Ainda não implementados: modelos TinyML/TFLite Micro, exportação blackbox compatível com analisadores, coaching/reconhecimento de truques, câmera e crash sentinel.
+- Ainda não implementados: runtime TFLite Micro/ESP-DL e modelo treinado (inferência atual retorna zero), exportação blackbox compatível com analisadores, coaching/reconhecimento de truques, câmera e crash sentinel.
 - **Cartão SD do FC** inserido, mas o Betaflight ainda reporta `SD-CARD: Startup failed`; o log atual usa a PSRAM do ESP32 (não depende do SD do FC).
 
 ## Roadmap resumido
 
 - **Fase 1:** ponte MSP 250 Hz, arbitragem e base FreeRTOS — concluída/validada em bancada.
 - **Fase 2:** logger de telemetria em PSRAM + Web UI/download CSV — base implementada; faltam análise/coach e exportação compatível com analisadores.
-- **Próximo:** *tap* SBUS bruto no ESP32 (quando houver solda) para prioridade ao piloto em voo, e/ou integração TinyML (Fase 3).
+- **Fase 3:** esqueleto de janela/features/inferência pronto; próximo é integrar runtime/modelo e validação em bancada.
+- **Pré-voo assistido:** *tap* SBUS bruto no ESP32 (quando houver solda) e medição fim-a-fim de latência.
 - **Fases 2–5:** ver [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md#8-roteiro-de-desenvolvimento-milestones-para-o-opencode).
 
 ## Documentação
