@@ -1,0 +1,33 @@
+# Changelog
+
+Todas as mudanças notáveis do ShinobiFlight são registradas aqui. O formato segue aproximadamente [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
+
+## [Não lançado]
+
+### Adicionado
+- Documentação completa do projeto: `README.md`, `docs/architecture.md`, `docs/hardware.md`, `docs/development.md`, `docs/troubleshooting.md` e este `CHANGELOG.md`.
+- Repositório Git remoto (`git@github.com:munod/ShinobiFlight.git`) com `.gitignore`.
+
+## [0.1.0] - 2027-01-01
+
+### Adicionado
+- **Especificação:** PRD técnico (`docs/ShinobiFlight-PRD-v2.md`) com visão de produto, arquitetura de hardware/software, requisitos de segurança, features e roadmap.
+- **Build:** projeto PlatformIO com env `esp32-s3-devkitc-1` (ESP32-S3 N16R8: 16 MB flash QIO, 8 MB PSRAM octal, `-O3`) e env `native` para testes hospedeiros com Unity.
+- **MSPv1:** codec (`include/msp_protocol.h`), parser incremental, CRC XOR, `MspDriver` com UART não-bloqueante e fila FIFO de 16 frames.
+- **MSPv2:** encoder nativo `$X` com CRC8 DVB-S2 e comando `MSP2_SET_TEXT` para mensagens customizadas no OSD.
+- **Arbitragem:** `StickArbitrator` com prioridade absoluta ao piloto, deadband configurável, clamp 1000–2000 µs e limite de slew-rate.
+- **Firmware:** tasks FreeRTOS pinned-to-core — `Task_MSP_Bridge` (250 Hz, prio 20, Core 1), `Task_Stick_Arbitrator` (1 kHz, prio 24, Core 1), `Task_Debug` (Core 0) e placeholders `Task_TinyML_Inference` / `Task_Blackbox_Logger` (Core 0).
+- **OSD:** envio periódico de `SHINOBI OK` / `SHINOBI OVR` via `MSP2_SET_TEXT` Custom Message 0.
+- **Segurança:** TWDT reconfigurado para 30 ms com panic; tasks de tempo real resetam o watchdog.
+- **Testes:** 7 testes unitários (arbitragem, prioridade do piloto, clamp/slew, MSPv1 round-trip/rejeição de CRC e MSPv2 `SET_TEXT`).
+- **Bancada:** link MSP validado com Betaflight 2026.12.2 / API 1.49 em FC `OMNIBUSF4SD` a 230400 baud, UART6 (`msp_2_uart`), `serial_update_rate_hz = 500` (~250 respostas/s de IMU + ~250/s de RC, sem perdas).
+- **MSP OVERRIDE:** máscara `15`, modo ID 50 no AUX5/CH9 (faixa 1300–1600 µs), injeção de teste +20 µs no roll confirmada pelo feedback do FC e depois revertida para echo.
+
+### Documentado
+- `AGENTS.md` com estado do hardware, comandos, pegadinhas (ordem de canais TAER1234, prioridade máxima 24 do FreeRTOS, fila do driver na stack, TWDT, limitação do `MSP_RC` durante override).
+- Configuração de udev para os caminhos estáveis `/dev/shinobi-fc` e `/dev/shinobi-esp32`.
+
+## [0.0.0] - 2027-01-01
+
+### Adicionado
+- Commit inicial (`3fb3afc`): PRD, `AGENTS.md`, esqueleto PlatformIO, codec MSPv1, `StickArbitrator`, testes iniciais e firmware de boot/heartbeat.

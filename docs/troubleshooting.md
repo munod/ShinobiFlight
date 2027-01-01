@@ -1,0 +1,47 @@
+# Troubleshooting
+
+## Link MSP não aparece no heartbeat (`fc=?`, `api=0.0`)
+
+- Confirme no FC: `serial` deve mostrar `set msp_2_uart = UART6` e `set msp_2_baud = 230400`.
+- Confirme `set serial_update_rate_hz = 500`; o padrão 100 Hz limita a ~100 respostas/s e ainda funciona, mas o heartbeat esperado é ~500/s.
+- Verifique a direção dos fios: ESP GPIO17 (TX) → FC UART6 RX (`C07`); ESP GPIO18 (RX) ← FC UART6 TX (`C06`).
+- Confirme que a UART6 não está atribuída a outra função no FC.
+- Verifique se `/dev/shinobi-fc` é mesmo o FC (o `ttyACM` pode mudar após reboot):
+  `ls -l /dev/serial/by-id/`.
+
+## `ovr=1` não ativa com o switch
+
+- Confira o valor do CH9 no heartbeat (5º valor de `aux`). O switch de bancada mede ~987 µs (baixo) e ~1500 µs (alto).
+- No FC, a faixa do modo precisa incluir o valor alto: `aux 6 50 4 1300 1600 0 0`.
+- O modo é **MSP OVERRIDE ID 50** (não 46).
+- Verifique `msp_override_channels_mask = 15` e que o canal da chave (CH9) não está na máscara.
+- O firmware ativa override com `CH9 >= 1400 µs` (`SHINOBI_OVERRIDE_ON_THRESHOLD_US`).
+
+## Canais trocados/estranhos durante o override
+
+- O FC está com `map TAER1234`. `MSP_SET_RAW_RC` usa ordem raw **T,A,E,R**, enquanto `MSP_RC` responde em **R,P,Y,T**. Veja `src/main.cpp` no envio de `MSP_SET_RAW_RC`.
+- Se alterar o `map` do FC, atualize o firmware de acordo.
+
+## Correção de IA/prioridade ao piloto durante override
+
+- Limitação conhecida: durante MSP OVERRIDE o `MSP_RC` retorna os valores sobrescritos, não os sticks brutos do receiver. O firmware atual segura os últimos valores do piloto.
+- Não voe com correções de IA sem antes implementar o tap SBUS (ou outra fonte raw de RC).
+
+## Texto não aparece no OSD
+
+- O firmware envia `MSP2_SET_TEXT` para `Custom Message 0` (`SHINOBI OK` / `SHINOBI OVR`).
+- Habilite o elemento **Custom Message 0** no layout do OSD no Betaflight Configurator.
+- `osd_custom_text_uart` é outro recurso (texto cru em UART dedicada) e não é usado por este firmware.
+- Requer Betaflight com suporte a `MSP2_SET_TEXT`/Custom Messages (API 1.47+; validado em 2026.12.2 / API 1.49).
+
+## ESP32 reinicia / watchdog
+
+- `Guru Meditation` com `uxPriority < 25`: a prioridade máxima neste Arduino é 24.
+- Stack overflow/crash ao iniciar task: não copie `MspDriver` para variável local (fila de 16 frames ~4 KB); mantenha-o global/static e stacks de 8192 bytes.
+- TWDT de 30 ms: apenas `Task_MSP_Bridge` e `Task_Stick_Arbitrator` devem se inscrever e resetar por ciclo; tasks que dormem mais de 30 ms (debug/placeholders) não devem ser inscritas.
+- Após reset do ESP32, o FC volta ao receiver quando a janela de frescura MSP de 300 ms expira.
+
+## Permissão em `/dev/ttyACM*`
+
+- Use os symlinks `/dev/shinobi-fc` e `/dev/shinobi-esp32` criados pela regra udev (`docs/hardware.md`).
+- Sem a regra, adicione o usuário ao grupo `dialout` (requer novo login) ou use os caminhos `by-id`.

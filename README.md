@@ -1,0 +1,145 @@
+# ShinobiFlight
+
+Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma controladora de voo **Betaflight** e um companion computer **ESP32-S3 N16R8**. O objetivo é preservar 100% do *stick feel* do modo Acro e atuar apenas em janelas curtas para melhorar manobras, reduzir *propwash/bounce-back* e servir de base para recuperação de emergência e coaching.
+
+> **Estado atual:** Fase 1 (ponte MSP de alta velocidade + arbitragem de sticks + base FreeRTOS) implementada e validada em bancada. TinyML, blackbox, câmera, crash sentinel e Web UI ainda não foram implementados. A especificação completa está em [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md).
+
+## O que já funciona
+
+- Ponte MSP v1 a **250 Hz** (4 ms) entre ESP32-S3 e Betaflight em `230400` baud.
+  - Leitura contínua de `MSP_RAW_IMU` e `MSP_RC` (~500 frames/s no total, sem perda).
+  - Envio de `MSP_SET_RAW_RC` quando o modo **MSP OVERRIDE** está ativo.
+- `StickArbitrator` com prioridade absoluta ao piloto, *deadband* de 75 µs, *clamping* 1000–2000 µs e *slew-rate* limitado.
+- MSP OVERRIDE configurado e validado em bancada (injeção artificial de +20 µs no roll confirmada de volta pelo FC; atualmente o firmware opera em modo echo, sem correção).
+- Tasks FreeRTOS:
+  - Core 1: `Task_Stick_Arbitrator` (1 kHz, prio 24) e `Task_MSP_Bridge` (250 Hz, prio 20).
+  - Core 0: `Task_Debug` (1 Hz) e placeholders `Task_TinyML_Inference` / `Task_Blackbox_Logger`.
+- `MSP2_SET_TEXT`: envia mensagem customizada para o OSD (`SHINOBI OK` / `SHINOBI OVR`).
+- Watchdog TWDT configurado para **30 ms** nas tasks de tempo real.
+- 7 testes unitários hospedeiros (arbitragem + codecs MSP v1/v2).
+
+## Hardware de bancada
+
+| Componente | Detalhes |
+|---|---|
+| Flight controller | `OMNIBUSF4SD` (STM32F405, MPU6000, OSD MAX7456, sem SD) |
+| Firmware FC | Betaflight **2026.12.2**, MSP API **1.49** |
+| Companion | ESP32-S3 N16R8 (8 MB PSRAM octal, 16 MB flash, USB-UART CH343) |
+| Receiver | SBUS na UART1 do FC (~111 Hz, bind OK) |
+| Bateria de bancada | 3S (~11,9 V) |
+| Caminhos estáveis | `/dev/shinobi-fc` e `/dev/shinobi-esp32` (regra udev) |
+
+### Ligação FC ↔ ESP32
+
+| ESP32-S3 | FC (UART6) | Função |
+|---|---|---|
+| GPIO17 (TX) | RX / `C07` | MSP para o FC (`MSP_SET_RAW_RC`, `MSP2_SET_TEXT`, requests) |
+| GPIO18 (RX) | TX / `C06` | Telemetria MSP (`MSP_RAW_IMU`, `MSP_RC`, respostas) |
+| 5V / GND | 5V / GND | Alimentação e referência comum |
+
+## Configuração do Betaflight (2026.12+)
+
+O CLI usa configuração serial por função (o comando legado `serial <id> ...` está depreciado):
+
+```text
+set msp_1_uart = VCP
+set msp_1_baud = 115200
+set msp_2_uart = UART6
+set msp_2_baud = 230400
+
+# A task SERIAL padrão (100 Hz) limita o MSP a ~100 respostas/s.
+set serial_update_rate_hz = 500
+
+# Canais 1..4 (Roll/Pitch/Yaw/Throttle) podem ser sobrescritos pelo companion.
+# NUNCA incluir o canal AUX da chave de MSP OVERRIDE na máscara.
+set msp_override_channels_mask = 15
+
+# MSP OVERRIDE = ID 50. Configurado no AUX5/CH9 (switch 2 estados ~987/1500 us).
+aux 6 50 4 1300 1600 0 0
+
+# Opcional apenas para bancada sem receiver (nunca em voo):
+# set msp_override_failsafe = ON
+
+save
+```
+
+Para o OSD exibir a mensagem customizada, habilite o elemento **Custom Message 0** no layout do OSD (Betaflight Configurator).
+
+Detalhes de configuração, verificação e solução de problemas: [`docs/hardware.md`](docs/hardware.md), [`docs/troubleshooting.md`](docs/troubleshooting.md).
+
+## Desenvolvimento
+
+Pré-requisito: PlatformIO instalado (`~/.local/bin/pio` neste ambiente).
+
+```bash
+# Build do firmware
+~/.local/bin/pio run -e esp32-s3-devkitc-1
+
+# Testes unitários no host (sem hardware) — 7 testes
+~/.local/bin/pio test -e native
+
+# Gravar no ESP32-S3
+~/.local/bin/pio run -e esp32-s3-devkitc-1 -t upload --upload-port /dev/shinobi-esp32
+
+# Monitor serial (115200 baud)
+stty -F /dev/shinobi-esp32 115200 raw -echo && cat /dev/shinobi-esp32
+```
+
+Heartbeat esperado:
+
+```text
+[hb] bridge=250Hz ai=0 rx=~500/s imu=... rc=... drop=0 total=... fc=BTFL api=1.49 aux=... ovr=0/1 roll=base/sent/fb c0=inference/blackbox
+```
+
+Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs/development.md).
+
+## Estrutura do repositório
+
+```text
+.
+├── AGENTS.md                      # Instruções compactas para sessões OpenCode
+├── CHANGELOG.md                   # Histórico de versões/mudanças
+├── README.md                      # Este arquivo
+├── platformio.ini                 # Envs ESP32-S3 N16R8 e native (testes)
+├── docs/
+│   ├── ShinobiFlight-PRD-v2.md    # PRD/especificação técnica
+│   ├── architecture.md            # Arquitetura de software e limitações
+│   ├── development.md             # Ambiente, build, testes, flash, CLI FC
+│   ├── hardware.md                # Bancada, pinout, configuração do Betaflight
+│   └── troubleshooting.md         # Diagnóstico de falhas comuns
+├── include/
+│   ├── config.h                   # Pinos, baudrate, deadbands, limites, OSD/TWDT
+│   ├── msp_driver.h               # Transporte MSP não-bloqueante (fila FIFO)
+│   ├── msp_protocol.h             # Codecs MSPv1 e MSPv2 + CRC8 DVB-S2
+│   └── stick_arbitrator.h         # Mistura piloto/IA com prioridade ao piloto
+├── src/
+│   ├── main.cpp                   # Tasks FreeRTOS, OSD status, TWDT
+│   ├── msp_driver.cpp             # UART do FC e envio de frames
+│   └── stick_arbitrator.cpp       # Implementação do árbitro de sticks
+└── test/
+    └── test_arbitrator.cpp        # Testes Unity (arbitragem + MSP v1/v2)
+```
+
+## Limitações conhecidas
+
+- **Prioridade ao piloto durante override:** enquanto o MSP OVERRIDE está ativo, o `MSP_RC` do Betaflight retorna os canais sobrescritos (não os sticks brutos do receiver). Hoje o firmware mantém os últimos valores do piloto nessa janela — seguro apenas para bancada. A solução planejada é um *tap* do sinal SBUS do receiver em uma UART livre do ESP32 (pendente de solda) ou outra fonte raw equivalente.
+- **Mapa RC do FC:** o FC está com `map TAER1234`; por isso o payload de `MSP_SET_RAW_RC` deve ir em ordem raw **T,A,E,R** (enquanto `MSP_RC` responde em ordem interna R,P,Y,T). Se o mapa do FC mudar, ajuste o firmware.
+- **OSD:** `MSP2_SET_TEXT` já é enviado, mas a mensagem só aparece se o elemento **Custom Message 0** estiver habilitado no OSD do Betaflight. `osd_custom_text_uart` é um recurso separado (UART dedicada) e não é usado.
+- **Watchdog/retorno ao receiver:** o TWDT reinicia o ESP32 em ~30 ms se as tasks travar; após o reset, os frames MSP param e o Betaflight volta aos canais do receiver quando a janela de frescura de 300 ms do override expira.
+- Ainda não implementados: modelos TinyML/TFLite Micro, blackbox/coach, `MSP2_SET_TEXT` além da mensagem de status, câmera, crash sentinel e Web UI.
+
+## Roadmap resumido
+
+- **Fase 1:** ponte MSP 250 Hz, arbitragem e base FreeRTOS — concluída/validada em bancada.
+- **Próximo:** *tap* SBUS bruto no ESP32 (quando houver solda) para prioridade ao piloto em voo; ou avançar para aquisição/gravação de dados de telemetria (Fase 2).
+- **Fases 2–5:** ver [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md#8-roteiro-de-desenvolvimento-milestones-para-o-opencode).
+
+## Documentação
+
+- [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md) — especificação completa do produto
+- [`docs/architecture.md`](docs/architecture.md) — arquitetura de software, tasks e fluxo MSP
+- [`docs/hardware.md`](docs/hardware.md) — hardware, pinout, configuração do Betaflight
+- [`docs/development.md`](docs/development.md) — comandos, testes, flash e acesso ao FC
+- [`docs/troubleshooting.md`](docs/troubleshooting.md) — problemas comuns e verificações
+- [`CHANGELOG.md`](CHANGELOG.md) — histórico de mudanças
+- [`AGENTS.md`](AGENTS.md) — guia rápido para agentes OpenCode

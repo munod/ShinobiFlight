@@ -1,0 +1,105 @@
+# Arquitetura de Software
+
+## Visão geral
+
+O ESP32-S3 atua como companion computer conectado ao Betaflight via MSP na UART6. O loop de PID do FC permanece intacto. Em operação assistida, o companion lê telemetria (`MSP_RAW_IMU`, `MSP_RC`) e, quando o modo **MSP OVERRIDE** está ativo no FC, envia os canais dos sticks via `MSP_SET_RAW_RC`. O modo só substitui os canais mascarados (`msp_override_channels_mask = 15` = roll/pitch/yaw/throttle).
+
+```
+┌──────────────────────── ESP32-S3 ────────────────────────┐
+│ Core 1 (tempo real)                                      │
+│  Task_Stick_Arbitrator (1 kHz, prio 24)                  │
+│    └─ StickArbitrator: prioridade ao piloto, clamp/slew  │
+│  Task_MSP_Bridge (250 Hz, prio 20)                       │
+│    └─ MspDriver: MSPv1 request/reply + MSPv2 OSD         │
+│                    │ UART GPIO17/18 @ 230400             │
+│ Core 0                                                    │
+│  Task_Debug (1 Hz)                                       │
+│  Task_TinyML_Inference (placeholder, Fase 3)             │
+│  Task_Blackbox_Logger (placeholder, Fase 2)              │
+└──────────────────────────┬───────────────────────────────┘
+                           │ UART6 (MSP)
+                 ┌─────────┴─────────┐
+                 │ Betaflight F405   │
+                 │ MSP OVERRIDE (50) │
+                 │ SBUS RX UART1     │
+                 └───────────────────┘
+```
+
+## Tasks FreeRTOS
+
+| Task | Core | Prioridade | Período | Responsabilidade |
+|---|---|---|---|---|
+| `Task_Stick_Arbitrator` | 1 | 24 | 1 ms | Lê snapshot dos canais, detecta chave de override, atualiza piloto, executa `StickArbitrator`, publica saída |
+| `Task_MSP_Bridge` | 1 | 20 | 4 ms (250 Hz) | Poll/parse MSP, requests `RAW_IMU`/`RC`, envia `SET_RAW_RC` se override, envia `MSP2_SET_TEXT` |
+| `Task_Debug` | 0 | 1 | 1000 ms | Heartbeat serial |
+| `Task_TinyML_Inference` | 0 | 2 | 100 ms | Placeholder (contador `inferenceLoops`) |
+| `Task_Blackbox_Logger` | 0 | 1 | 1000 ms | Placeholder (contador `blackboxLoops`) |
+
+Observações:
+- No Arduino ESP32, `configMAX_PRIORITIES = 25`; a maior prioridade válida é **24**.
+- Stacks configuradas em 8192 bytes.
+- `MspDriver` é global (não local de task): a fila FIFO de 16 `MspFrame` tem ~4 KB e estoura stack de 4 KB se alocada localmente.
+- O estado compartilhado (`rcChannels[16]`, IMU, `pilot`, `ai`, `output`, flags e contadores) fica em `SharedState`, protegido por `portMUX_TYPE` (`stateMux`) em seções críticas curtas.
+- `Task_MSP_Bridge` e `Task_Stick_Arbitrator` são inscritas no TWDT e chamam `esp_task_wdt_reset()` a cada ciclo. `Task_Debug` e placeholders **não** são inscritos porque podem dormir mais que o timeout.
+
+## Fluxo MSP e flags
+
+- A cada 4 ms o bridge envia `MSP_RAW_IMU` e `MSP_RC`. O `MspDriver` faz parse incremental de MSPv1 e enfileira frames válidos (até 16; descarta com contador `droppedFrames` se exceder).
+- O heartbeat normal mostra ~500 frames/s (≈250 `MSP_RAW_IMU` + ≈250 `MSP_RC`) com `drop=0`.
+- Quando `overrideSwitch` está ativo (AUX5/CH9 ≥ 1400 µs), o bridge envia `MSP_SET_RAW_RC` com 4 canais (payload de 8 bytes).
+- `Task_MSP_Bridge` também envia `MSP2_SET_TEXT` (tipo `MSP2TEXT_CUSTOM_MSG_0`, formado por `tipo + tamanho + texto`) para o OSD com `SHINOBI OK` ou `SHINOBI OVR`, reenviando a cada 5 s ou em mudança de estado.
+
+## Convenções e pegadinhas validadas
+
+### Ordem de canais RC
+
+- O FC está com `map = TAER1234`.
+- `MSP_RC` responde em ordem interna **R,P,Y,T** (roll, pitch, yaw, throttle), seguida dos AUX.
+- `MSP_SET_RAW_RC` é interpretado pelo Betaflight na ordem **raw do receiver**; com `map TAER1234`, o payload precisa ser **T,A,E,R**:
+  ```cpp
+  const uint16_t channels[4] = {out.channels.throttle, out.channels.roll,
+                                out.channels.pitch, out.channels.yaw};
+  ```
+- Enviar R,P,Y,T diretamente troca os canais no FC.
+
+### Feedback do override
+
+Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` retorna os valores sobrescritos para os canais mascarados, não os sticks brutos do receiver. O firmware atual segura os últimos valores conhecidos do piloto durante o override (`taskStickArbitrator`), o que serve para bancada/echo mas **não** garante prioridade ao piloto em voo.
+
+Solução planejada: ler o sinal **SBUS** do receiver em paralelo com uma UART livre do ESP32 (tap de um fio), mantendo o receiver ligado à UART1 do FC. Alternativas futuras: outra fonte de RC bruto ou arquitetura equivalente. Enquanto o tap não existir, não habilitar correções de IA em voo.
+
+### MSP OVERRIDE no Betaflight 2026.12
+
+- Modo ID **50** (`BOXMSPOVERRIDE`), configurado no AUX5/CH9 (`aux 6 50 4 1300 1600 0 0`).
+- Switch de bancada 2 estados: ~987 µs (off) / ~1500 µs (on).
+- Máscara `15` cobre os 4 canais de stick.
+- Após o ESP32 resetar ou parar de enviar, o FC mantém os valores de override até a janela de frescura de **300 ms** expirar; depois volta ao receiver (o modo continua armado, mas os frames ficam velhos).
+
+### Watchdog (TWDT)
+
+- Configurado em `setup()` com `timeout_ms = 30`, `idle_core_mask = 0`, `trigger_panic = true`.
+- Se o bridge ou árbitro travar por mais de 30 ms, o ESP32 reinicia.
+- O retorno efetivo do controle ao receiver após o reset depende da janela de frescura MSP de 300 ms do Betaflight.
+
+### OSD
+
+- `MSP2_SET_TEXT` (comando `0x3007`) atualiza `pilotConfig()->message[0..3]` no FC.
+- O tipo para Custom Message 0 é `7` (`MSP2TEXT_CUSTOM_MSG_0`).
+- Para aparecer no vídeo, o elemento OSD **Custom Message 0** precisa estar habilitado no layout do OSD.
+- `osd_custom_text_uart`/`osd_custom_text_baud` são outro recurso (texto cru por UART dedicada) e não são usados.
+
+## Regras de segurança no código
+
+- Entradas piloto nunca são atrasadas ou remodeladas.
+- Com override desligado, a saída é o piloto puro.
+- Desvio de roll/pitch/yaw acima de 75 µs (ou override desligado) desliga a correção de IA imediatamente.
+- Correções de IA são limitadas a ±150 µs e slew de 25 µs por tick.
+- Saídas são limitadas a 1000–2000 µs.
+- Wi-Fi/BT são desligados no boot (`WiFi.mode(WIFI_OFF)` + `esp_wifi_stop()`).
+
+## Próximos passos técnicos
+
+1. Tap SBUS no ESP32 para leitura raw do piloto durante override (bloqueado por solda no momento).
+2. Aquisição/gravação de telemetria (Fase 2) e exportação via Web UI desarmado.
+3. Integração TFLite Micro/ESP-DL na `Task_TinyML_Inference` (Fase 3).
+4. OSD/status mais ricos, câmera, crash sentinel e Web UI (Fase 4).

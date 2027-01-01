@@ -2,6 +2,7 @@
 
 ## Current state
 - Specification in `docs/ShinobiFlight-PRD-v2.md` (Portuguese; source of truth, write docs/comments in Portuguese). Fase 1 implemented and validated on real hardware: PlatformIO project, MSPv1/MSPv2 codec + driver, `StickArbitrator`, host tests, FreeRTOS tasks (`Task_MSP_Bridge` 250 Hz prio 20 + `Task_Stick_Arbitrator` 1 kHz prio 24 pinned Core 1; `Task_Debug` prio 1, placeholders `Task_TinyML_Inference` prio 2 and `Task_Blackbox_Logger` prio 1 Core 0). Bench injection via MSP OVERRIDE validated (+20 µs roll echoed back by FC), then reverted to echo. MSP2_SET_TEXT OSD custom message 0 ("SHINOBI OK"/"SHINOBI OVR") and 30 ms TWDT implemented. TinyML/models/camera/crash/Web UI are not implemented yet.
+- Docs map: `README.md` (overview/quickstart), `docs/hardware.md`, `docs/architecture.md`, `docs/development.md`, `docs/troubleshooting.md`, `CHANGELOG.md`, PRD.
 - Hardware on bench (two USB devices):
   - FC: Betaflight **2026.12.2** / MSP API **1.49** on `OMNIBUSF4SD` (STM32F405, MPU6000, MAX7456 OSD, no SD). Receiver SBUS on UART1 bound (~111 Hz); battery 3S present (~11.9 V). Stable path `/dev/shinobi-fc` (udev rule `/etc/udev/rules.d/99-shinobiflight.rules`; ttyACM number changes on FC reboot).
   - ESP32-S3 N16R8 (rev v0.2, 8 MB PSRAM, 16 MB flash, CH343): `/dev/shinobi-esp32`. Flashing works over that port.
