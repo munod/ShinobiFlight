@@ -143,6 +143,7 @@ save
   * A task SERIAL do Betaflight limita o MSP a `serial_update_rate_hz` (padrão 100 Hz); para o bridge de 250 Hz usar 500 Hz.
   * OSD validado no firmware: `MSP2_SET_TEXT` (custom message 0, tipo `7`) envia "SHINOBI OK"/"SHINOBI OVR"; para aparecer no vídeo é preciso habilitar o elemento OSD "Custom Message 0" no Betaflight Configurator. `osd_custom_text_uart` é um recurso separado de UART dedicada e não é usado.
   * TWDT configurado para 30 ms; apenas `Task_MSP_Bridge` e `Task_Stick_Arbitrator` resetam o watchdog. Após reset do ESP32, a frescura de 300 ms do MSP Override no Betaflight controla o retorno aos canais do receiver.
+  * Fase 2 (base): logger em PSRAM de 4 MB grava amostras de 24 B (timestamp, giro, acelerômetro, 4 sticks) a 250 Hz quando armado ou em bancada com override ativo; Web UI em softAP (`ShinobiFlight`, IP 192.168.4.1) com download CSV/sumário/limpeza, desligando Wi‑Fi ao armar.
 
 ---
 

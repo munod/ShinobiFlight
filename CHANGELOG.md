@@ -5,7 +5,8 @@ Todas as mudanças notáveis do ShinobiFlight são registradas aqui. O formato s
 ## [Não lançado]
 
 ### Adicionado
-- Documentação completa do projeto: `README.md`, `docs/architecture.md`, `docs/hardware.md`, `docs/development.md`, `docs/troubleshooting.md` e este `CHANGELOG.md`.
+- **Fase 2 (base):** logger de telemetria em PSRAM (4 MB, ~174k amostras, 24 B/amostra: timestamp, giro, acelerômetro e sticks a 250 Hz) e Web UI em softAP `ShinobiFlight` (`/`, `/api/status`, `/download.csv`, `/api/clear`), ativa somente quando desarmado; Wi‑Fi desligado ao armar.
+- Documentação completa do projeto: `README.md`, `docs/architecture.md`, `docs/hardware.md`, `docs/development.md`, `docs/troubleshooting.md` e este `CHANGELOG.md` (atualizados com a Fase 2).
 - Repositório Git remoto (`git@github.com:munod/ShinobiFlight.git`) com `.gitignore`.
 
 ## [0.1.0] - 2027-01-01

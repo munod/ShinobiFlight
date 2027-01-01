@@ -41,6 +41,19 @@
 - TWDT de 30 ms: apenas `Task_MSP_Bridge` e `Task_Stick_Arbitrator` devem se inscrever e resetar por ciclo; tasks que dormem mais de 30 ms (debug/placeholders) não devem ser inscritas.
 - Após reset do ESP32, o FC volta ao receiver quando a janela de frescura MSP de 300 ms expira.
 
+## Web UI/AP não aparece ou log não cresce
+
+- O softAP `ShinobiFlight` só existe com o drone **desarmado**; ao armar (`arm=1`), o Wi-Fi é desligado de propósito.
+- `log=` no heartbeat só aumenta com `arm=1` ou, em bancada, com `ovr=1` (`SHINOBI_LOG_WHILE_OVERRIDE`).
+- Confirme no boot `[log] buffer=...` (4 MB em PSRAM) e `[web] AP 'ShinobiFlight' started, ip=192.168.4.1`.
+- Se a PSRAM falhar, o firmware faz fallback de 256 KB e imprime aviso; verifique o `platformio.ini` (`qio_opi`, `BOARD_HAS_PSRAM`).
+- Download CSV usa streaming em chunks; clientes simples devem aguardar o término da conexão.
+
+## Cartão SD do FC
+
+- O cartão inserido no `OMNIBUSF4SD` ainda reporta `SD-CARD: Startup failed` (`sd_info`) e `blackbox_device = NONE`; o log do ShinobiFlight não depende do SD do FC (usa PSRAM do ESP32).
+- Tente cartão FAT32 menor/formatado corretamente e confira o contato; depois `sd_info` deve listar o cartão.
+
 ## Permissão em `/dev/ttyACM*`
 
 - Use os symlinks `/dev/shinobi-fc` e `/dev/shinobi-esp32` criados pela regra udev (`docs/hardware.md`).

@@ -9,8 +9,11 @@
 #include "config.h"
 #include "msp_driver.h"
 #include "stick_arbitrator.h"
+#include "telemetry_log.h"
+#include "web_ui.h"
 
 MspDriver msp;
+volatile bool g_armed = false;
 
 namespace {
 
@@ -26,6 +29,7 @@ struct SharedState {
     StickArbitrator::Output output;
 
     bool overrideSwitch;
+    bool armed;
     uint16_t pilotRollBase;
     uint16_t sentRoll;
     uint16_t fbRoll;
@@ -68,6 +72,11 @@ void taskMspBridge(void *) {
     bool gotVariant = false;
     bool gotApiVersion = false;
 
+    int16_t lastAcc[3] = {0, 0, 0};
+    int16_t lastGyro[3] = {0, 0, 0};
+    bool haveImu = false;
+    bool haveRc = false;
+
     for (;;) {
         vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(4));  // 250 Hz
 
@@ -88,6 +97,7 @@ void taskMspBridge(void *) {
                 shared.rcSeq++;
                 portEXIT_CRITICAL(&stateMux);
                 rcFrames++;
+                haveRc = true;
             } else if (frame.cmd == MSP_RAW_IMU && frame.payloadLen >= 12) {
                 int16_t acc[3];
                 int16_t gyro[3];
@@ -99,6 +109,9 @@ void taskMspBridge(void *) {
                 memcpy(shared.acc, acc, sizeof(acc));
                 memcpy(shared.gyro, gyro, sizeof(gyro));
                 portEXIT_CRITICAL(&stateMux);
+                memcpy(lastAcc, acc, sizeof(lastAcc));
+                memcpy(lastGyro, gyro, sizeof(lastGyro));
+                haveImu = true;
                 rawImuFrames++;
             } else if (frame.cmd == MSP_FC_VARIANT && frame.payloadLen > 0) {
                 const uint8_t n = frame.payloadLen < 4 ? frame.payloadLen : 4;
@@ -137,10 +150,14 @@ void taskMspBridge(void *) {
         }
 
         StickArbitrator::Output out;
+        StickArbitrator::Input pilotSnap;
         bool overrideOn = false;
+        bool armedOn = false;
         portENTER_CRITICAL(&stateMux);
         out = shared.output;
+        pilotSnap = shared.pilot;
         overrideOn = shared.overrideSwitch;
+        armedOn = shared.armed;
         shared.framesRx = framesRx;
         shared.rawImuFrames = rawImuFrames;
         shared.rcFrames = rcFrames;
@@ -155,6 +172,13 @@ void taskMspBridge(void *) {
             const uint16_t channels[4] = {out.channels.throttle, out.channels.roll,
                                           out.channels.pitch, out.channels.yaw};
             msp.sendRawRc(channels, 4);
+        }
+
+        // Fase 2 telemetry logger: 250 Hz samples of gyro/acc + pilot sticks.
+        if (haveImu && haveRc && (armedOn || (SHINOBI_LOG_WHILE_OVERRIDE && overrideOn))) {
+            const uint16_t sticks[4] = {pilotSnap.roll, pilotSnap.pitch, pilotSnap.yaw,
+                                        pilotSnap.throttle};
+            telemetryLog.add(millis(), lastGyro, lastAcc, sticks);
         }
 
         // Update OSD custom message 0 with link/override status.
@@ -180,6 +204,7 @@ void taskStickArbitrator(void *) {
     StickArbitrator arbitrator;
     StickArbitrator::Input pilot = {1500, 1500, 1500, 1000};
     bool overrideSwitch = false;
+    bool armed = false;
     uint16_t lastSeq = 0;
     uint16_t lastFcRoll = 1500;
 
@@ -215,6 +240,7 @@ void taskStickArbitrator(void *) {
                 pilot.throttle = rcCopy[3];
             }
             overrideSwitch = newOverride;
+            armed = rcCopy[SHINOBI_ARM_AUX_CHANNEL_INDEX] >= SHINOBI_ARM_ON_THRESHOLD_US;
         }
 
         const auto out = arbitrator.update(pilot, ai, overrideSwitch);
@@ -223,10 +249,12 @@ void taskStickArbitrator(void *) {
         shared.pilot = pilot;
         shared.output = out;
         shared.overrideSwitch = overrideSwitch;
+        shared.armed = armed;
         shared.pilotRollBase = pilot.roll;
         shared.sentRoll = out.channels.roll;
         shared.fbRoll = lastFcRoll;
         portEXIT_CRITICAL(&stateMux);
+        g_armed = armed;
 
         esp_task_wdt_reset();
         vTaskDelay(pdMS_TO_TICKS(1));
@@ -267,7 +295,7 @@ void taskDebug(void *) {
         const bool linked = snap.gotVariant && snap.gotApiVersion;
         Serial.printf(
             "[hb] bridge=%dHz ai=%d rx=%lu/s imu=%lu rc=%lu drop=%lu total=%lu fc=%s api=%u.%u "
-            "aux=%u,%u,%u,%u,%u ovr=%d roll=%u/%u/%u c0=%lu/%lu\n",
+            "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu\n",
             SHINOBI_BRIDGE_HZ, 0, static_cast<unsigned long>(rxRate),
             static_cast<unsigned long>(snap.rawImuFrames),
             static_cast<unsigned long>(snap.rcFrames),
@@ -280,8 +308,9 @@ void taskDebug(void *) {
             static_cast<unsigned>(snap.rcChannels[6]),
             static_cast<unsigned>(snap.rcChannels[7]),
             static_cast<unsigned>(snap.rcChannels[8]), snap.overrideSwitch ? 1 : 0,
-            static_cast<unsigned>(snap.pilotRollBase), static_cast<unsigned>(snap.sentRoll),
-            static_cast<unsigned>(snap.fbRoll),
+            snap.armed ? 1 : 0, static_cast<unsigned>(snap.pilotRollBase),
+            static_cast<unsigned>(snap.sentRoll), static_cast<unsigned>(snap.fbRoll),
+            static_cast<unsigned long>(telemetryLog.sampleCount()),
             static_cast<unsigned long>(snap.inferenceLoops),
             static_cast<unsigned long>(snap.blackboxLoops));
     }
@@ -315,6 +344,15 @@ void setup() {
     shared.sentRoll = 1500;
     shared.fbRoll = 1500;
 
+    if (telemetryLog.begin()) {
+        Serial.printf("[log] buffer=%lu samples (%lu bytes)\n",
+                      static_cast<unsigned long>(telemetryLog.capacitySamples()),
+                      static_cast<unsigned long>(telemetryLog.capacitySamples() *
+                                                 sizeof(TelemetrySample)));
+    } else {
+        Serial.println("[log] PSRAM allocation failed");
+    }
+
     // Tighten the task watchdog to the PRD's 30 ms budget. The two real-time
     // tasks subscribe and reset it every cycle; the debug/core-0 placeholder
     // tasks are not subscribed.
@@ -337,6 +375,7 @@ void setup() {
                             nullptr, 0);
     xTaskCreatePinnedToCore(taskBlackboxLogger, "Task_Blackbox_Logger", 8192, nullptr, 1, nullptr,
                             0);
+    xTaskCreatePinnedToCore(taskWebUi, "Task_WebUi", 16384, nullptr, 1, nullptr, 0);
 }
 
 void loop() { vTaskDelay(pdMS_TO_TICKS(1000)); }

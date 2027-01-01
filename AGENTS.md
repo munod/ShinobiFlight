@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Current state
-- Specification in `docs/ShinobiFlight-PRD-v2.md` (Portuguese; source of truth, write docs/comments in Portuguese). Fase 1 implemented and validated on real hardware: PlatformIO project, MSPv1/MSPv2 codec + driver, `StickArbitrator`, host tests, FreeRTOS tasks (`Task_MSP_Bridge` 250 Hz prio 20 + `Task_Stick_Arbitrator` 1 kHz prio 24 pinned Core 1; `Task_Debug` prio 1, placeholders `Task_TinyML_Inference` prio 2 and `Task_Blackbox_Logger` prio 1 Core 0). Bench injection via MSP OVERRIDE validated (+20 µs roll echoed back by FC), then reverted to echo. MSP2_SET_TEXT OSD custom message 0 ("SHINOBI OK"/"SHINOBI OVR") and 30 ms TWDT implemented. TinyML/models/camera/crash/Web UI are not implemented yet.
+- Specification in `docs/ShinobiFlight-PRD-v2.md` (Portuguese; source of truth, write docs/comments in Portuguese). Fase 1 implemented and validated on real hardware: PlatformIO project, MSPv1/MSPv2 codec + driver, `StickArbitrator`, host tests, FreeRTOS tasks (`Task_MSP_Bridge` 250 Hz prio 20 + `Task_Stick_Arbitrator` 1 kHz prio 24 pinned Core 1; `Task_Debug` prio 1, `Task_WebUi` prio 1, placeholders `Task_TinyML_Inference` prio 2 and `Task_Blackbox_Logger` prio 1 Core 0). Bench injection via MSP OVERRIDE validated (+20 µs roll echoed back by FC), then reverted to echo. MSP2_SET_TEXT OSD custom message 0 ("SHINOBI OK"/"SHINOBI OVR") and 30 ms TWDT implemented. Fase 2 started: 4 MB PSRAM telemetry log (250 Hz, 24 B/sample) + Web UI softAP/download only while disarmed. TinyML/models/camera/crash are not implemented yet.
 - Docs map: `README.md` (overview/quickstart), `docs/hardware.md`, `docs/architecture.md`, `docs/development.md`, `docs/troubleshooting.md`, `CHANGELOG.md`, PRD.
 - Hardware on bench (two USB devices):
   - FC: Betaflight **2026.12.2** / MSP API **1.49** on `OMNIBUSF4SD` (STM32F405, MPU6000, MAX7456 OSD, no SD). Receiver SBUS on UART1 bound (~111 Hz); battery 3S present (~11.9 V). Stable path `/dev/shinobi-fc` (udev rule `/etc/udev/rules.d/99-shinobiflight.rules`; ttyACM number changes on FC reboot).
@@ -13,7 +13,7 @@
 - Build: `~/.local/bin/pio run -e esp32-s3-devkitc-1`
 - Host tests (no hardware): `~/.local/bin/pio test -e native` (7 tests: arbitration invariants + MSPv1/MSPv2 codec).
 - Flash: `~/.local/bin/pio run -e esp32-s3-devkitc-1 -t upload --upload-port /dev/shinobi-esp32`
-- Serial debug: 115200 baud on `/dev/shinobi-esp32`; heartbeat every second: `[hb] bridge=250Hz ai=0 rx=... imu=... rc=... drop=... total=... fc=BTFL api=1.49 aux=... ovr=0/1 roll=base/sent/fb c0=inference/blackbox`. Keep `ARDUINO_USB_CDC_ON_BOOT` off so `Serial` stays on the CH343 UART.
+- Serial debug: 115200 baud on `/dev/shinobi-esp32`; heartbeat every second: `[hb] bridge=250Hz ... fc=BTFL api=1.49 aux=... ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=inference/blackbox`. Keep `ARDUINO_USB_CDC_ON_BOOT` off so `Serial` stays on the CH343 UART.
 - FC CLI access: serial 115200 on `/dev/shinobi-fc` (backup `diff` before changes; never send `save` unless intended). Python with pyserial: `~/.local/share/uv/tools/platformio/bin/python`.
 
 ## Project facts / gotchas
@@ -27,6 +27,7 @@
 - ESP32 Arduino `configMAX_PRIORITIES = 25`, so max valid task priority is **24** (higher asserts at task creation). Task stacks are 8192 bytes.
 - TWDT: Arduino starts with 5 s/idle-core0; setup reconfigures to 30 ms (`SHINOBI_TWDT_TIMEOUT_MS`, `trigger_panic=true`, `idle_core_mask=0`). Only `Task_MSP_Bridge` and `Task_Stick_Arbitrator` subscribe and call `esp_task_wdt_reset()` each loop; debug/placeholder tasks must NOT subscribe (they sleep > timeout). Note: after an ESP32 reset, FC override frames stop and Betaflight's RX MSP freshness guard (300 ms) controls fallback timing.
 - OSD: bridge sends `MSP2_SET_TEXT` custom message 0 (`MSP2TEXT_CUSTOM_MSG_0`, type byte + length byte + chars) every 5 s or on state change. Displaying it requires enabling the Custom Message 0 OSD element in the Betaflight/Configurator OSD layout; `osd_custom_text_uart` is a separate raw-text UART feature and is not used.
+- Fase 2 logger: `telemetryLog` allocates 4 MB in PSRAM (~174k samples / ~11.6 min at 250 Hz) of packed 24-byte `TelemetrySample` (`timestampMs, gyro[3], acc[3], rc[4]` sticks). Bridge captures at 250 Hz when `armed` (AUX1/rc index 4 >= 1700 µs) or, for props-off bench validation, while override is active (`SHINOBI_LOG_WHILE_OVERRIDE`). `Task_WebUi` starts softAP `ShinobiFlight` / `shinobiflight` (192.168.4.1) only when disarmed and calls `WiFi.mode(WIFI_OFF)` + `esp_wifi_stop()` when armed; endpoints `/`, `/api/status`, `/download.csv` (CSV), `/api/clear` (POST). FC SD card still reports `Startup failed`, so SD blackbox is unused.
 - PRD names: `Task_MSP_Bridge`, `Task_Stick_Arbitrator`, `Task_TinyML_Inference`, `Task_Blackbox_Logger`, `Task_Event_Detector`; FC UART TX GPIO17 / RX GPIO18 @ 230400, 250 Hz bridge.
 - Product: edge-AI copilot for 5" FPV freestyle; Betaflight PID loop untouched; ESP32 reads `MSP_RAW_IMU`/`MSP_RC` and injects `MSP_SET_RAW_RC`.
 

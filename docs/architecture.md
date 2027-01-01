@@ -32,8 +32,9 @@ O ESP32-S3 atua como companion computer conectado ao Betaflight via MSP na UART6
 | `Task_Stick_Arbitrator` | 1 | 24 | 1 ms | Lê snapshot dos canais, detecta chave de override, atualiza piloto, executa `StickArbitrator`, publica saída |
 | `Task_MSP_Bridge` | 1 | 20 | 4 ms (250 Hz) | Poll/parse MSP, requests `RAW_IMU`/`RC`, envia `SET_RAW_RC` se override, envia `MSP2_SET_TEXT` |
 | `Task_Debug` | 0 | 1 | 1000 ms | Heartbeat serial |
+| `Task_WebUi` | 0 | 1 | 20 ms (poll) | SoftAP + servidor HTTP somente desarmado |
 | `Task_TinyML_Inference` | 0 | 2 | 100 ms | Placeholder (contador `inferenceLoops`) |
-| `Task_Blackbox_Logger` | 0 | 1 | 1000 ms | Placeholder (contador `blackboxLoops`) |
+| `Task_Blackbox_Logger` | 0 | 1 | 1000 ms | Placeholder (contador `blackboxLoops`); captura de amostras é feita no bridge |
 
 Observações:
 - No Arduino ESP32, `configMAX_PRIORITIES = 25`; a maior prioridade válida é **24**.
@@ -87,6 +88,22 @@ Solução planejada: ler o sinal **SBUS** do receiver em paralelo com uma UART l
 - O tipo para Custom Message 0 é `7` (`MSP2TEXT_CUSTOM_MSG_0`).
 - Para aparecer no vídeo, o elemento OSD **Custom Message 0** precisa estar habilitado no layout do OSD.
 - `osd_custom_text_uart`/`osd_custom_text_baud` são outro recurso (texto cru por UART dedicada) e não são usados.
+
+## Fase 2: telemetria e Web UI
+
+- `TelemetryLog` (`include/telemetry_log.h`, `src/telemetry_log.cpp`) aloca **4 MB na PSRAM** (`SHINOBI_LOG_BUFFER_BYTES`), suficiente para ~174 mil amostras (~11,6 min a 250 Hz), com fallback de 256 KB em heap interno se a PSRAM falhar.
+- Formato compacto empacotado de 24 bytes:
+  ```cpp
+  struct TelemetrySample { uint32_t timestampMs; int16_t gyro[3]; int16_t acc[3]; uint16_t rc[4]; };
+  ```
+- A captura acontece no `Task_MSP_Bridge` a cada tick de 4 ms, quando há IMU e RC válidos e `armed` (AUX1/rc index 4 ≥ 1700 µs) **ou**, para validação de bancada sem hélices, quando o override está ativo (`SHINOBI_LOG_WHILE_OVERRIDE`). Os `rc[4]` são os sticks do piloto (roll, pitch, yaw, throttle).
+- Acesso ao buffer protegido por seção crítica (`portMUX`); `copySamples()` copia lotes para o streaming CSV sem bloquear o bridge por muito tempo.
+- `Task_WebUi` (`src/web_ui.cpp`) sobe um softAP `ShinobiFlight` / senha `shinobiflight` (IP padrão `192.168.4.1`) **somente quando desarmado**:
+  - `GET /` — página de status/download;
+  - `GET /api/status` — JSON com `armed`, `samples`, `capacity`, `full`, `bytes`;
+  - `GET /download.csv` — streaming em chunks com cabeçalho `timestamp_ms,gyro_x,gyro_y,gyro_z,acc_x,acc_y,acc_z,roll,pitch,yaw,throttle`;
+  - `POST /api/clear` — limpa o log.
+- Ao detectar armação, a task para o servidor, desliga o softAP, coloca `WiFi.mode(WIFI_OFF)` e chama `esp_wifi_stop()`.
 
 ## Regras de segurança no código
 

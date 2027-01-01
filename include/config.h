@@ -39,3 +39,13 @@
 #define SHINOBI_OSD_CUSTOM_MSG_INDEX 0
 #define SHINOBI_OSD_TEXT_MAX_LEN 16
 #define SHINOBI_OSD_REFRESH_MS 5000
+
+// Fase 2: telemetry log in PSRAM + Web UI (only while disarmed).
+#define SHINOBI_LOG_BUFFER_BYTES (4u * 1024u * 1024u)
+// ARM switch is on AUX1 (rc index 4) in the current radio setup.
+#define SHINOBI_ARM_AUX_CHANNEL_INDEX 4
+#define SHINOBI_ARM_ON_THRESHOLD_US 1700
+// Also capture during bench override (props off) to validate the logger.
+#define SHINOBI_LOG_WHILE_OVERRIDE 1
+#define SHINOBI_AP_SSID "ShinobiFlight"
+#define SHINOBI_AP_PASSWORD "shinobiflight"

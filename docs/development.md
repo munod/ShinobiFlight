@@ -37,7 +37,7 @@ O env `native` compila somente `src/stick_arbitrator.cpp` (via `build_src_filter
 ## Heartbeat serial
 
 ```text
-[hb] bridge=250Hz ai=0 rx=~500/s imu=<n> rc=<n> drop=0 total=<n> fc=BTFL api=1.49 aux=<ch5>,<ch6>,<ch7>,<ch8>,<ch9> ovr=0/1 roll=base/sent/fb c0=<inference>/<blackbox>
+[hb] bridge=250Hz ai=0 rx=~500/s imu=<n> rc=<n> drop=0 total=<n> fc=BTFL api=1.49 aux=<ch5>,<ch6>,<ch7>,<ch8>,<ch9> ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=<inference>/<blackbox>
 ```
 
 - `rx` ~500/s: ~250 respostas de IMU + ~250 de RC.
@@ -45,7 +45,22 @@ O env `native` compila somente `src/stick_arbitrator.cpp` (via `build_src_filter
 - `aux`: canais AUX em ordem interna; o CH9 é o 5º valor (índice 8 do array de RC).
 - `ovr`: estado calculado do MSP OVERRIDE (CH9 ≥ 1400 µs).
 - `roll`: `base` (piloto segurado), `sent` (enviado via `MSP_SET_RAW_RC`) e `fb` (lido de volta via `MSP_RC`).
+- `arm`: estado detectado da chave de ARM (AUX1/rc index 4 ≥ 1700 µs).
+- `log`: número de amostras gravadas no buffer PSRAM (cresce a ~250/s quando `arm=1` ou `ovr=1`).
 - `c0`: contadores das tasks placeholder do Core 0 (`inferenceLoops`/`blackboxLoops`).
+
+## Web UI (Fase 2)
+
+Com o drone desarmado, o ESP32 sobe o AP `ShinobiFlight` (senha `shinobiflight`, IP padrão `192.168.4.1`). Ao armar, o Wi-Fi/AP é desligado. Endpoints:
+
+```text
+GET  /               página HTML de status
+GET  /api/status     JSON: armed, samples, capacity, full, bytes
+GET  /download.csv   CSV: timestamp_ms,gyro_x,gyro_y,gyro_z,acc_x,acc_y,acc_z,roll,pitch,yaw,throttle
+POST /api/clear      limpa o buffer de log
+```
+
+O log grava ~250 amostras/s (24 bytes cada) na PSRAM (4 MB, ~11,6 min). Em bancada sem hélices, `SHINOBI_LOG_WHILE_OVERRIDE` permite gravar com o override ativo sem armar.
 
 ## Acesso ao CLI do FC
 
