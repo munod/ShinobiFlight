@@ -1,0 +1,38 @@
+title: ShinobiFlight
+tagline: "Um copiloto ninja para FPV freestyle — experimentos, firmware e ciência de bancada."
+description: >-
+  Diário de engenharia do ShinobiFlight: um copiloto edge-AI para FPV freestyle
+  construído com ESP32-S3 e Betaflight.
+url: "https://munod.github.io"
+baseurl: "/ShinobiFlight"
+lang: pt
+timezone: America/Sao_Paulo
+markdown: kramdown
+highlighter: rouge
+permalink: /:categories/:year/:month/:day/:title/
+
+kramdown:
+  input: GFM
+  hard_wrap: false
+  syntax_highlighter: rouge
+
+defaults:
+  - scope:
+      path: ""
+      type: posts
+    values:
+      layout: post
+  - scope:
+      path: ""
+      type: pages
+    values:
+      layout: default
+
+exclude:
+  - README.md
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+  - .bundle
+  - .jekyll-cache
+  - _site

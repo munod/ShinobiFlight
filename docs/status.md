@@ -91,6 +91,8 @@ Configuração relevante do FC:
 - [ ] Experimentais: rewind/counter-pulse assist, câmera traseira.
 
 ### Infra / projeto
+- [x] Blog Jekyll bilíngue em `site/` + workflow GitHub Pages (artigo inaugural PT/EN).
+- [ ] Publicar próximos artigos de experimentos (Fase 2/3, tap SBUS, latência).
 - [ ] Resolver SD card do FC (testar FAT32/contato) se for usar blackbox do FC.
 - [ ] Melhorar detecção de arm via MSP_STATUS/arming flags.
 - [ ] CI (GitHub Actions) para build + testes nativos.

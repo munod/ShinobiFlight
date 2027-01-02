@@ -4,3 +4,9 @@
 .vscode/launch.json
 .vscode/ipch/
 *.bak
+site/_site/
+site/.jekyll-cache/
+site/.sass-cache/
+site/.bundle/
+site/vendor/
+site/Gemfile.lock

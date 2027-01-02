@@ -1,0 +1,58 @@
+<!doctype html>
+{% assign html_lang = "pt-BR" %}
+{% if page.lang == "en" %}{% assign html_lang = "en" %}{% endif %}
+<html lang="{{ html_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if page.title and page.title != site.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+  <meta name="description" content="{{ page.summary | default: page.description | default: site.description | strip_html | truncate: 160 }}">
+  <link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+  <link rel="alternate" hreflang="pt-BR" href="{{ '/' | absolute_url }}">
+  <link rel="alternate" hreflang="en" href="{{ '/en/' | absolute_url }}">
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="{% if page.lang == 'en' %}{{ '/en/' | relative_url }}{% else %}{{ '/' | relative_url }}{% endif %}">
+        <span class="prompt">~$</span> {{ site.title }}
+      </a>
+      <nav class="nav">
+        {% if page.lang == 'en' %}
+          <a href="{{ '/en/' | relative_url }}">Articles</a>
+          <a href="https://github.com/munod/ShinobiFlight" target="_blank" rel="noopener">GitHub ↗</a>
+        {% else %}
+          <a href="{{ '/' | relative_url }}">Artigos</a>
+          <a href="https://github.com/munod/ShinobiFlight" target="_blank" rel="noopener">GitHub ↗</a>
+        {% endif %}
+        {% assign target_lang = "en" %}
+        {% if page.lang == "en" %}{% assign target_lang = "pt" %}{% endif %}
+        {% assign switch_url = "/en/" %}
+        {% if page.lang == "en" %}{% assign switch_url = "/" %}{% endif %}
+        {% if page.ref %}
+          {% assign same_ref = site.posts | where: "ref", page.ref %}
+          {% for p in same_ref %}
+            {% if p.lang == target_lang %}{% assign switch_url = p.url %}{% endif %}
+          {% endfor %}
+        {% endif %}
+        <a class="lang-switch" href="{{ switch_url | relative_url }}">
+          {% if page.lang == 'en' %}PT-BR{% else %}EN{% endif %}
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    {{ content }}
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>{{ site.title }} · experimentos abertos de FPV freestyle + edge AI</span>
+      <span class="sep">/</span>
+      <a href="https://github.com/munod/ShinobiFlight">github.com/munod/ShinobiFlight</a>
+    </div>
+  </footer>
+</body>
+</html>

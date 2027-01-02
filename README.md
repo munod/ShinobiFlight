@@ -113,11 +113,20 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 ├── CHANGELOG.md                   # Histórico de versões/mudanças
 ├── README.md                      # Este arquivo
 ├── platformio.ini                 # Envs ESP32-S3 N16R8 e native (testes)
+├── .github/workflows/pages.yml     # Deploy do blog Jekyll no GitHub Pages
+├── site/                           # Blog Jekyll bilíngue (artigos em Markdown)
+│   ├── _config.yml
+│   ├── _layouts/
+│   ├── _posts/
+│   ├── assets/style.css
+│   ├── index.md / en/index.md
+│   └── README.md
 ├── docs/
 │   ├── ShinobiFlight-PRD-v2.md    # PRD/especificação técnica
 │   ├── architecture.md            # Arquitetura de software e limitações
 │   ├── development.md             # Ambiente, build, testes, flash, CLI FC
 │   ├── hardware.md                # Bancada, pinout, configuração do Betaflight
+│   ├── status.md                  # Snapshot validado + pendências
 │   └── troubleshooting.md         # Diagnóstico de falhas comuns
 ├── include/
 │   ├── config.h                   # Pinos, baudrate, deadbands, limites, OSD/TWDT, ML, Web UI
@@ -154,6 +163,15 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 - **Fase 3:** esqueleto de janela/features/inferência pronto; próximo é integrar runtime/modelo e validação em bancada.
 - **Pré-voo assistido:** *tap* SBUS bruto no ESP32 (quando houver solda) e medição fim-a-fim de latência.
 - **Fases 2–5:** ver [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md#8-roteiro-de-desenvolvimento-milestones-para-o-opencode).
+
+## Blog / Artigos
+
+O diário de experimentos e evolução do projeto é publicado em GitHub Pages (Jekyll), em português e inglês:
+
+- PT-BR: https://munod.github.io/ShinobiFlight/
+- EN: https://munod.github.io/ShinobiFlight/en/
+
+Os artigos ficam em [`site/_posts/`](site/_posts/) e o deploy é automático via GitHub Actions (`.github/workflows/pages.yml`). Instruções para escrever um artigo bilíngue e pré-visualizar localmente estão em [`site/README.md`](site/README.md).
 
 ## Documentação
 
