@@ -49,6 +49,10 @@ struct SharedState {
     uint32_t inferenceLoops;
     uint32_t inferenceUs;
     uint32_t blackboxLoops;
+    uint32_t mspRttAvgUs;
+    uint32_t mspRttMaxUs;
+    uint32_t tickAvgUs;
+    uint32_t tickMaxUs;
 
     MlSample mlQueue[SHINOBI_ML_QUEUE_SIZE];
     uint32_t mlWriteSeq;
@@ -90,8 +94,28 @@ void taskMspBridge(void *) {
     bool haveImu = false;
     bool haveRc = false;
 
+    uint32_t lastRawImuSentUs = 0;
+    uint32_t lastRcSentUs = 0;
+    uint32_t lastTickUs = 0;
+    uint32_t rttSumUs = 0;
+    uint32_t rttCount = 0;
+    uint32_t rttMaxUs = 0;
+    uint32_t tickSumUs = 0;
+    uint32_t tickCount = 0;
+    uint32_t tickMaxUs = 0;
+    uint32_t winStartMs = millis();
+
     for (;;) {
         vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(4));  // 250 Hz
+
+        const uint32_t nowUs = micros();
+        if (lastTickUs != 0) {
+            const uint32_t dt = nowUs - lastTickUs;
+            tickSumUs += dt;
+            tickCount++;
+            if (dt > tickMaxUs) tickMaxUs = dt;
+        }
+        lastTickUs = nowUs;
 
         msp.poll();
         MspFrame frame;
@@ -111,6 +135,13 @@ void taskMspBridge(void *) {
                 portEXIT_CRITICAL(&stateMux);
                 rcFrames++;
                 haveRc = true;
+                if (lastRcSentUs != 0) {
+                    const uint32_t rtt = nowUs - lastRcSentUs;
+                    rttSumUs += rtt;
+                    rttCount++;
+                    if (rtt > rttMaxUs) rttMaxUs = rtt;
+                    lastRcSentUs = 0;
+                }
             } else if (frame.cmd == MSP_RAW_IMU && frame.payloadLen >= 12) {
                 int16_t acc[3];
                 int16_t gyro[3];
@@ -126,6 +157,13 @@ void taskMspBridge(void *) {
                 memcpy(lastGyro, gyro, sizeof(lastGyro));
                 haveImu = true;
                 rawImuFrames++;
+                if (lastRawImuSentUs != 0) {
+                    const uint32_t rtt = nowUs - lastRawImuSentUs;
+                    rttSumUs += rtt;
+                    rttCount++;
+                    if (rtt > rttMaxUs) rttMaxUs = rtt;
+                    lastRawImuSentUs = 0;
+                }
             } else if (frame.cmd == MSP_FC_VARIANT && frame.payloadLen > 0) {
                 const uint8_t n = frame.payloadLen < 4 ? frame.payloadLen : 4;
                 memcpy(fcVariant, frame.payload, n);
@@ -177,7 +215,9 @@ void taskMspBridge(void *) {
         shared.droppedFrames = msp.droppedFrames();
         portEXIT_CRITICAL(&stateMux);
 
+        lastRawImuSentUs = micros();
         msp.sendRequest(MSP_RAW_IMU);
+        lastRcSentUs = micros();
         msp.sendRequest(MSP_RC);
         if (overrideOn) {
             // FC map is TAER1234: MSP_SET_RAW_RC payload uses raw transmitter
@@ -219,6 +259,24 @@ void taskMspBridge(void *) {
                     lastOsdMs = nowMs;
                 }
             }
+        }
+
+        if (millis() - winStartMs >= 1000) {
+            winStartMs = millis();
+            const uint32_t rttAvg = rttCount > 0 ? rttSumUs / rttCount : 0;
+            const uint32_t tickAvg = tickCount > 0 ? tickSumUs / tickCount : 0;
+            portENTER_CRITICAL(&stateMux);
+            shared.mspRttAvgUs = rttAvg;
+            shared.mspRttMaxUs = rttMaxUs;
+            shared.tickAvgUs = tickAvg;
+            shared.tickMaxUs = tickMaxUs;
+            portEXIT_CRITICAL(&stateMux);
+            rttSumUs = 0;
+            rttCount = 0;
+            rttMaxUs = 0;
+            tickSumUs = 0;
+            tickCount = 0;
+            tickMaxUs = 0;
         }
 
         esp_task_wdt_reset();
@@ -276,6 +334,10 @@ void taskStickArbitrator(void *) {
         sbus.poll();
         const bool sbusNew = sbus.takeFrame();
         const bool sbusOk = sbus.valid();
+        // Safety: never apply AI corrections without a valid raw SBUS input.
+        if (!sbusOk) {
+            ai = StickArbitrator::Correction{};
+        }
         if (overrideSwitch && sbusOk) {
             // FC map is TAER1234: SBUS raw order is T,A,E,R (throttle, roll,
             // pitch, yaw); internal StickArbitrator order is R,P,Y,T.
@@ -377,7 +439,7 @@ void taskDebug(void *) {
         Serial.printf(
             "[hb] bridge=%dHz ai=%d rx=%lu/s imu=%lu rc=%lu drop=%lu total=%lu fc=%s api=%u.%u "
             "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu ml=%luus "
-            "sbus=%d/%lu inv=%d bytes=%lu sb=%u,%u,%u,%u\n",
+            "sbus=%d/%lu inv=%d bytes=%lu sb=%u,%u,%u,%u rtt=%lu/%lu tick=%lu/%lu\n",
             SHINOBI_BRIDGE_HZ, 0, static_cast<unsigned long>(rxRate),
             static_cast<unsigned long>(snap.rawImuFrames),
             static_cast<unsigned long>(snap.rcFrames),
@@ -401,7 +463,11 @@ void taskDebug(void *) {
             static_cast<unsigned>(snap.sbusSticks[0]),
             static_cast<unsigned>(snap.sbusSticks[1]),
             static_cast<unsigned>(snap.sbusSticks[2]),
-            static_cast<unsigned>(snap.sbusSticks[3]));
+            static_cast<unsigned>(snap.sbusSticks[3]),
+            static_cast<unsigned long>(snap.mspRttAvgUs),
+            static_cast<unsigned long>(snap.mspRttMaxUs),
+            static_cast<unsigned long>(snap.tickAvgUs),
+            static_cast<unsigned long>(snap.tickMaxUs));
     }
 }
 

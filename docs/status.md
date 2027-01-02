@@ -53,7 +53,7 @@ Configuração relevante do FC:
 ## Limitações conhecidas / riscos
 
 1. **Tap SBUS implementado**, mas ainda falta validar em bancada a prioridade automática com sticks em movimento durante override e o fallback sem SBUS; não voar com correção de IA ativa antes disso.
-2. **Latência fim-a-fim não medida:** alvo do PRD <10 ms ainda não validado formalmente; há apenas taxas/períodos. Com override ativo a ocupação do UART a 230400 chega perto do limite (~95%).
+2. **Latência:** instrumentação soft em bancada mede RTT MSP ~2,7 ms médio / ~3,7 ms máx e tick do bridge 4,0 ms / máx ~4,6 ms; falta medir a latência fim-a-fim stick → saída do FC (<10 ms do PRD). Com override ativo a ocupação do UART a 230400 chega perto do limite (~95%).
 3. **TinyML incompleto:** sem runtime TFLite Micro/ESP-DL, sem modelo `.tflite`, sem treino/quantização e sem correção real (anti-propwash/snap-lock/shinobi save).
 4. **SD card do FC** agora funciona (`SB16G`, FS Ready), mas blackbox do FC não está configurado/em uso.
 5. **Detecção de arm** aproximada pela chave AUX1 (não pelos arming flags do FC via MSP).
@@ -67,7 +67,8 @@ Configuração relevante do FC:
 - [x] Tap SBUS do receiver para UART livre do ESP32 (GPIO4) e leitura raw dos sticks.
 - [x] Leitura SBUS ao vivo durante override validada com sticks em movimento (roll base/sent acompanharam `sb` e o feedback do FC; ex.: `roll=1004/1004/1003 sb=1004,...`).
 - [ ] Com correção de IA ativa: confirmar supressão imediata ao mover sticks e bloquear atuação se SBUS inválido (hoje `shared.ai` é zero).
-- [ ] Medição fim-a-fim de latência (stick → FC → saída) e jitter; validar <10 ms.
+- [x] Instrumentação soft de latência: RTT MSP (~2,7 ms médio) e jitter do bridge (4,0 ms médio, máx ~4,6 ms).
+- [ ] Medição fim-a-fim de latência (stick → FC → saída); validar <10 ms.
 - [ ] Avaliar subir baud para 460800/500000 e/ou otimizar tráfego MSP.
 
 ### P1 — Fase 3 TinyML

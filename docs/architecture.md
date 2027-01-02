@@ -117,6 +117,8 @@ Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` ret
   - executa `MlEngine::infer()` — atualmente um **stub que retorna correção zero** (`shared.ai` permanece zero, modo echo seguro);
   - mede o tempo em µs e publica `inferenceUs`, `inferenceLoops` e `shared.ai`.
 - O heartbeat expõe `c0=<inferenceLoops>/<blackboxLoops>` e `ml=<inferenceUs>us` (~15 µs para o stub em bancada).
+- Segurança: se o SBUS estiver inválido, `Task_Stick_Arbitrator` zera a correção de IA antes da arbitragem (não atua sem sticks brutos válidos).
+- Instrumentação de timing: o bridge mede RTT MSP (envio do request → parsing da resposta) e intervalo real do tick de 4 ms, publicados em janelas de 1 s no heartbeat (`rtt=avg/max tick=avg/max`, µs). Em bancada: RTT ~2,7 ms médio / ~3,7 ms máx; tick 4,0 ms médio / ~4,6 ms máx.
 - `src/ml_engine.cpp` é C++ puro, compilado também no env `native`, com teste de janela/features em `test/test_arbitrator.cpp`.
 - **Pendente:** integrar TFLite Micro/ESP-DL, carregar modelo `.tflite` (flash/LittleFS/PSRAM), definir contrato de saída (roll/pitch/yaw/throttle em µs), treinar/quantizar o modelo com logs coletados e validar em bancada. Nada atua em voo até o tap SBUS e a validação de latência.
 

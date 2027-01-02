@@ -50,6 +50,8 @@ O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` 
 - `c0`: contadores das tasks do Core 0 (`inferenceLoops`/`blackboxLoops`).
 - `ml`: tempo da última inferência placeholder em microssegundos (`inferenceUs`; ~15 µs).
 - `sbus`: validade/frames do tap SBUS no GPIO4 (~112 frames/s com receiver energizado); `inv` polaridade em uso; `sb` sticks normalizados (R,P,Y,T) para comparar com o FC.
+- `rtt`: RTT MSP médio/máximo na janela de 1 s (µs) — em bancada ~2680/3700 µs.
+- `tick`: intervalo médio/máximo do `Task_MSP_Bridge` (µs) — alvo 4000 µs; em bancada máx ~4500–4700 µs.
 
 ## Web UI (Fase 2)
 

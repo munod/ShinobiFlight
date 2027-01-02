@@ -96,7 +96,7 @@ stty -F /dev/shinobi-esp32 115200 raw -echo && cat /dev/shinobi-esp32
 Heartbeat esperado:
 
 ```text
-[hb] bridge=250Hz ai=0 rx=~500/s imu=... rc=... drop=0 total=... fc=BTFL api=1.49 aux=... ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=inference/blackbox ml=<us>
+[hb] bridge=250Hz ai=0 rx=~500/s imu=... rc=... drop=0 total=... fc=BTFL api=1.49 aux=... ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=inference/blackbox ml=<us> sbus=... sb=... rtt=avg/max tick=avg/max
 ```
 
 ### Web UI de telemetria (somente desarmado)
