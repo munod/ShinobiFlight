@@ -65,7 +65,8 @@ Configuração relevante do FC:
 
 ### P0 — pré-voo assistido
 - [x] Tap SBUS do receiver para UART livre do ESP32 (GPIO4) e leitura raw dos sticks.
-- [ ] Validar prioridade absoluta ao piloto durante override com sticks em movimento (e bloquear IA se SBUS inválido).
+- [x] Leitura SBUS ao vivo durante override validada com sticks em movimento (roll base/sent acompanharam `sb` e o feedback do FC; ex.: `roll=1004/1004/1003 sb=1004,...`).
+- [ ] Com correção de IA ativa: confirmar supressão imediata ao mover sticks e bloquear atuação se SBUS inválido (hoje `shared.ai` é zero).
 - [ ] Medição fim-a-fim de latência (stick → FC → saída) e jitter; validar <10 ms.
 - [ ] Avaliar subir baud para 460800/500000 e/ou otimizar tráfego MSP.
 
