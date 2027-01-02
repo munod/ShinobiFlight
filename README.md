@@ -29,7 +29,7 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 
 | Componente | Detalhes |
 |---|---|
-| Flight controller | `OMNIBUSF4SD` (STM32F405, MPU6000, OSD MAX7456, sem SD) |
+| Flight controller | `OMNIBUSF4SD` (STM32F405, MPU6000, OSD MAX7456, SD card 16 GB `SB16G` detectado) |
 | Firmware FC | Betaflight **2026.12.2**, MSP API **1.49** |
 | Companion | ESP32-S3 N16R8 (8 MB PSRAM octal, 16 MB flash, USB-UART CH343) |
 | Receiver | SBUS na UART1 do FC (~111 Hz, bind OK); tap em GPIO4 do ESP32 |
@@ -83,7 +83,7 @@ Pré-requisito: PlatformIO instalado (`~/.local/bin/pio` neste ambiente).
 # Build do firmware
 ~/.local/bin/pio run -e esp32-s3-devkitc-1
 
-# Testes unitários no host (sem hardware) — 7 testes
+# Testes unitários no host (sem hardware) — 9 testes
 ~/.local/bin/pio test -e native
 
 # Gravar no ESP32-S3
@@ -155,7 +155,7 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 
 ## Limitações conhecidas
 
-- **Prioridade ao piloto durante override:** o tap SBUS no GPIO4 já fornece os sticks brutos durante o override (`SbusReceiver`, frames ~112 Hz). Ainda falta validar em bancada a transição automática com sticks em movimento durante override e a latência fim-a-fim; se o SBUS ficar inválido, o firmware faz fallback para os últimos valores do `MSP_RC` (apenas bancada).
+- **Prioridade ao piloto durante override:** o tap SBUS no GPIO4 fornece os sticks brutos durante o override (`SbusReceiver`, ~112 Hz) e a leitura ao vivo foi validada com sticks em movimento. Ainda falta validar a supressão automática com uma correção de IA real (hoje `ai=0`) e a latência fim-a-fim; se o SBUS ficar inválido, a IA é zerada e o firmware faz fallback para os últimos valores do `MSP_RC` (apenas bancada). O intervalo de ~9 ms do SBUS limita a detecção de sticks; CRSF/ELRS fica para quando houver hardware.
 - **Mapa RC do FC:** o FC está com `map TAER1234`; por isso o payload de `MSP_SET_RAW_RC` deve ir em ordem raw **T,A,E,R** (enquanto `MSP_RC` responde em ordem interna R,P,Y,T). Se o mapa do FC mudar, ajuste o firmware.
 - **OSD:** `MSP2_SET_TEXT` já é enviado, mas a mensagem só aparece se o elemento **Custom Message 0** estiver habilitado no OSD do Betaflight. `osd_custom_text_uart` é um recurso separado (UART dedicada) e não é usado.
 - **Watchdog/retorno ao receiver:** o TWDT reinicia o ESP32 em ~30 ms se as tasks travar; após o reset, os frames MSP param e o Betaflight volta aos canais do receiver quando a janela de frescura de 300 ms do override expira.
