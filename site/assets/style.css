@@ -93,6 +93,15 @@ main { padding: 44px 0 64px; }
   border-bottom: 1px dashed var(--border);
   margin-bottom: 34px;
 }
+.hero-banner {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 26px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(56, 224, 139, 0.08) inset;
+}
 .kicker {
   font-family: var(--mono);
   font-size: 0.78rem;

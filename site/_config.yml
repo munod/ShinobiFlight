@@ -5,6 +5,8 @@ description: >-
   construído com ESP32-S3 e Betaflight.
 url: "https://munod.github.io"
 baseurl: "/ShinobiFlight"
+logo: /assets/images/shinobiflight-banner.png
+image: /assets/images/shinobiflight-banner.png
 lang: pt
 timezone: America/Sao_Paulo
 markdown: kramdown

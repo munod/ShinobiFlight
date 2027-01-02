@@ -5,7 +5,7 @@ Todas as mudanças notáveis do ShinobiFlight são registradas aqui. O formato s
 ## [Não lançado]
 
 ### Adicionado
-- **Blog/GitHub Pages:** site Jekyll bilíngue (pt-BR em `/`, inglês em `/en/`) com tema dark de engenharia, página inicial, suporte a tags e troca de idioma por artigo; workflow `.github/workflows/pages.yml` e artigo inaugural "Experimento 01 — Ponte MSP a 250 Hz" em PT/EN.
+- **Blog/GitHub Pages:** site Jekyll bilíngue (pt-BR em `/`, inglês em `/en/`) com tema dark de engenharia, página inicial, suporte a tags e troca de idioma por artigo; workflow `.github/workflows/pages.yml` e artigo inaugural "Experimento 01 — Ponte MSP a 250 Hz" em PT/EN. Banner/logo do projeto adicionado ao README e ao hero do blog.
 - **Fase 2 (base):** logger de telemetria em PSRAM (4 MB, ~174k amostras, 24 B/amostra: timestamp, giro, acelerômetro e sticks a 250 Hz) e Web UI em softAP `ShinobiFlight` (`/`, `/api/status`, `/download.csv`, `/api/clear`), ativa somente quando desarmado; Wi‑Fi desligado ao armar.
 - **Fase 2 (validação):** download CSV testado em bancada — 7,2 MB, 173.088 amostras, 723,6 s, taxa exata de 250,0 Hz fora 3 lacunas de pausa.
 - **Fase 3 (esqueleto):** fila de amostras 250 Hz, `MlEngine` com janela deslizante de 100 ms (25 amostras), 14 features e inferência stub zero-output na `Task_TinyML_Inference` (~15 µs/ciclo); novo teste unitário de janela/features (8 testes no total).

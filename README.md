@@ -1,5 +1,9 @@
 # ShinobiFlight
 
+<p align="center">
+  <img src="site/assets/images/shinobiflight-banner.png" alt="ShinobiFlight — FPV AI Firmware" width="760">
+</p>
+
 Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma controladora de voo **Betaflight** e um companion computer **ESP32-S3 N16R8**. O objetivo é preservar 100% do *stick feel* do modo Acro e atuar apenas em janelas curtas para melhorar manobras, reduzir *propwash/bounce-back* e servir de base para recuperação de emergência e coaching.
 
 > **Estado atual:** Fase 1 (ponte MSP de alta velocidade + arbitragem de sticks + base FreeRTOS) implementada e validada em bancada. TinyML, blackbox, câmera, crash sentinel e Web UI ainda não foram implementados. A especificação completa está em [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md).
