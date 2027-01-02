@@ -1,0 +1,114 @@
+# Status do Projeto — Snapshot 2027-01-01
+
+Documento de registro do estado atual, validações de bancada e pendências.
+
+## Hardware de bancada
+
+| Item | Estado |
+|---|---|
+| FC | `OMNIBUSF4SD` (STM32F405), Betaflight **2026.12.2**, MSP API **1.49** |
+| Sensores FC | Giro/acelerômetro MPU6000; OSD MAX7456 30×16 |
+| SD card FC | Inserido, mas ainda reporta `SD-CARD: Startup failed` / `blackbox_device = NONE` |
+| Receiver | SBUS na UART1, bind OK (~111 Hz) |
+| Bateria | 3S (~11,9 V) em bancada |
+| Companion | ESP32-S3 N16R8 (8 MB PSRAM, 16 MB flash), rev v0.2 |
+| Caminhos | `/dev/shinobi-fc` e `/dev/shinobi-esp32` (udev `/etc/udev/rules.d/99-shinobiflight.rules`) |
+| Ligação | ESP GPIO17 (TX) → FC UART6 RX `C07`; ESP GPIO18 (RX) ← FC UART6 TX `C06`; 115200 debug CH343 |
+
+Configuração relevante do FC:
+- `msp_2_uart = UART6`, `msp_2_baud = 230400`, `serial_update_rate_hz = 500`
+- `rx_uart = UART1`, `serialrx_provider = SBUS`
+- `msp_override_channels_mask = 15`
+- MSP OVERRIDE (ID 50) no AUX5/CH9 via `aux 6 50 4 1300 1600 0 0`
+- Switch de bancada CH9: ~987 µs (off) / ~1500 µs (on); threshold firmware 1400 µs
+- `msp_override_failsafe = OFF`
+- `map = TAER1234` (payload de `MSP_SET_RAW_RC` deve ser T,A,E,R)
+- Backups de `diff` do FC salvos em `/tmp/opencode/fc_omnibusf4sd_backup_*.txt`
+
+## Firmware — o que está pronto e validado
+
+### Fase 1 — Ponte MSP + arbitragem + FreeRTOS
+- Link MSP a 230400 baud, bridge a 250 Hz, ~500 frames/s no total (~250 `MSP_RAW_IMU` + ~250 `MSP_RC`), `drop=0`.
+- Tasks: `Task_Stick_Arbitrator` (Core 1, 1 kHz, prio 24), `Task_MSP_Bridge` (Core 1, 250 Hz, prio 20), `Task_Debug` (Core 0), placeholders `Task_Blackbox_Logger` (Core 0); `Task_WebUi` e `Task_TinyML_Inference` no Core 0.
+- `StickArbitrator`: prioridade ao piloto, deadband 75 µs, clamp 1000–2000 µs, slew 25 µs/tick, correção IA limitada a ±150 µs.
+- MSP OVERRIDE em modo echo validado; injeção artificial de +20 µs no roll confirmada via feedback do FC (`roll=1500/1520/1520`) e depois revertida.
+- OSD: `MSP2_SET_TEXT` custom message 0 envia `SHINOBI OK` / `SHINOBI OVR` a cada 5 s ou na mudança de estado. Exibição depende de habilitar o elemento **Custom Message 0** no layout OSD do Betaflight.
+- TWDT reconfigurado para 30 ms (`trigger_panic=true`, `idle_core_mask=0`); apenas bridge e árbitro resetam o watchdog.
+- 8 testes unitários hospedeiros passando (`pio test -e native`).
+
+### Fase 2 — Telemetria e Web UI
+- Buffer de 4 MB em PSRAM (~174.762 amostras, ~11,6 min a 250 Hz), amostra compacta de 24 B (`timestampMs, gyro[3], acc[3], rc[4]`).
+- Captura a 250 Hz quando armado (`arm=1`, AUX1 ≥ 1700 µs) ou em bancada com override ativo (`ovr=1`, `SHINOBI_LOG_WHILE_OVERRIDE`).
+- Web UI em softAP `ShinobiFlight` / senha `shinobiflight` (192.168.4.1), ativa somente desarmado; ao armar desliga servidor/AP e chama `WiFi.mode(WIFI_OFF)` + `esp_wifi_stop()`.
+- Endpoints: `GET /`, `GET /api/status`, `GET /download.csv`, `POST /api/clear`.
+- **CSV validado em bancada** (download real): 7,2 MB, 173.088 amostras, 723,6 s; 11 colunas corretas; taxa exatamente 4,0 ms/250 Hz fora 3 lacunas (13 ms, 20,444 s, 10,852 s, provavelmente períodos com gravação desligada).
+
+### Fase 3 — TinyML (esqueleto)
+- Fila circular de 64 amostras (`mlQueue`) alimentada pelo bridge a 250 Hz.
+- `MlEngine` com janela deslizante de 25 amostras (100 ms), 14 features (média/std de gyro XYZ e acc XYZ, RMS do gyro, roll normalizado).
+- `MlEngine::infer()` é stub zero-output (~15 µs/ciclo em bancada); `shared.ai` permanece zero (echo seguro).
+- Teste unitário de janela/features incluído; `ml_engine.cpp` compila no env `native`.
+
+## Limitações conhecidas / riscos
+
+1. **Sem tap SBUS raw:** durante MSP OVERRIDE o `MSP_RC` devolve canais sobrescritos; o firmware segura os últimos sticks do piloto. Não voar com correção de IA ativa enquanto isso não for resolvido.
+2. **Latência fim-a-fim não medida:** alvo do PRD <10 ms ainda não validado formalmente; há apenas taxas/períodos. Com override ativo a ocupação do UART a 230400 chega perto do limite (~95%).
+3. **TinyML incompleto:** sem runtime TFLite Micro/ESP-DL, sem modelo `.tflite`, sem treino/quantização e sem correção real (anti-propwash/snap-lock/shinobi save).
+4. **SD card do FC não inicializa** (`Startup failed`); blackbox do FC não está em uso.
+5. **Detecção de arm** aproximada pela chave AUX1 (não pelos arming flags do FC via MSP).
+6. **`Task_Blackbox_Logger` é placeholder**; a captura de amostras ocorre no bridge.
+7. **OSD Custom Message 0** não foi verificado visualmente em goggles (depende do elemento habilitado no layout).
+8. **Sem tap SBUS / sem dados em voo:** logs coletados até agora são estáticos de bancada.
+
+## Pendências priorizadas
+
+### P0 — pré-voo assistido
+- [ ] Tap SBUS do receiver para UART livre do ESP32 e leitura raw dos sticks.
+- [ ] Prioridade absoluta ao piloto durante override (<5 ms) usando sticks brutos.
+- [ ] Medição fim-a-fim de latência (stick → FC → saída) e jitter; validar <10 ms.
+- [ ] Avaliar subir baud para 460800/500000 e/ou otimizar tráfego MSP.
+
+### P1 — Fase 3 TinyML
+- [ ] Integrar TFLite Micro ou ESP-DL na `Task_TinyML_Inference` com tensores na PSRAM.
+- [ ] Pasta `models/`, carregamento de `.tflite` (flash/LittleFS/PSRAM) e contrato de saída.
+- [ ] Treinar/quantizar modelo INT8 com logs coletados (janelas 50–100 ms).
+- [ ] Implementar Anti-Propwash, Snap-Lock, Shinobi Save, detecção de intenção (rewind) e perfis.
+- [ ] Validar <3 ms/ciclo real sem afetar 250 Hz do Core 1.
+
+### P1 — Fase 2 restante
+- [ ] Flags/marcadores de sessão (arm/override) e eventual correção das lacunas do CSV.
+- [ ] Exportação compatível com analisadores (blackbox/PIDLab) e resumo/replay na Web UI.
+- [ ] `Task_Event_Detector` passivo: truques, propwash, bounce-back, crash, trick tagging.
+- [ ] Coleta de dados reais de voo.
+
+### P2 — Fase 4/5
+- [ ] OSD mais rico + validação visual do Custom Message 0.
+- [ ] Camera Bridge (auto-record/controle/status OSD) respeitando RF desligado ao armar.
+- [ ] Crash Sentinel + Lost-Quad Finder.
+- [ ] Pre-Arm Audit (FFT/checklist).
+- [ ] Perfis por AUX, anti-sag opt-in, floor guard ToF.
+- [ ] Web UI completa (bridge Betaflight, OTA/modelos, calibração).
+- [ ] Experimentais: rewind/counter-pulse assist, câmera traseira.
+
+### Infra / projeto
+- [ ] Resolver SD card do FC (testar FAT32/contato) se for usar blackbox do FC.
+- [ ] Melhorar detecção de arm via MSP_STATUS/arming flags.
+- [ ] CI (GitHub Actions) para build + testes nativos.
+- [ ] Definir licença e versionamento de releases.
+
+## Comandos rápidos
+
+```bash
+~/.local/bin/pio run -e esp32-s3-devkitc-1
+~/.local/bin/pio test -e native
+~/.local/bin/pio run -e esp32-s3-devkitc-1 -t upload --upload-port /dev/shinobi-esp32
+stty -F /dev/shinobi-esp32 115200 raw -echo && cat /dev/shinobi-esp32
+```
+
+## Histórico recente de commits
+
+- `de39fc1` — Fase 3 TinyML skeleton, CSV validation e docs
+- `344a008` — Fase 2 PSRAM logger + Web UI desarmada + docs
+- `68e5453` — documentação completa (README, CHANGELOG, docs/)
+- `e474cb6` — FreeRTOS tasks, MSPv2/OSD, TWDT, placeholders Core 0
+- `3fb3afc` — esqueleto inicial + PRD + AGENTS

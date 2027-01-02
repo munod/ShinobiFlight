@@ -162,5 +162,6 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 - [`docs/hardware.md`](docs/hardware.md) — hardware, pinout, configuração do Betaflight
 - [`docs/development.md`](docs/development.md) — comandos, testes, flash e acesso ao FC
 - [`docs/troubleshooting.md`](docs/troubleshooting.md) — problemas comuns e verificações
+- [`docs/status.md`](docs/status.md) — snapshot atual: validado, limitações e pendências priorizadas
 - [`CHANGELOG.md`](CHANGELOG.md) — histórico de mudanças
 - [`AGENTS.md`](AGENTS.md) — guia rápido para agentes OpenCode
