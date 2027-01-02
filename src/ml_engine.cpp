@@ -10,6 +10,19 @@ float clampStick(uint16_t us) {
     if (normalized < -1.0f) normalized = -1.0f;
     return normalized;
 }
+
+int8_t clampInt8(int32_t value) {
+    if (value > 127) return 127;
+    if (value < -128) return -128;
+    return static_cast<int8_t>(value);
+}
+
+int8_t quantize(float value, float scale, int32_t zeroPoint) {
+    if (scale <= 0.0f) return static_cast<int8_t>(zeroPoint);
+    const float q = value / scale + static_cast<float>(zeroPoint);
+    return clampInt8(static_cast<int32_t>(lroundf(q)));
+}
+
 }  // namespace
 
 void MlEngine::reset() {
@@ -45,47 +58,82 @@ void MlEngine::extractFeatures(float out[FeatureCount]) const {
         meanAcc[a] /= static_cast<float>(n);
     }
 
-    float varGyro[3] = {0, 0, 0};
-    float varAcc[3] = {0, 0, 0};
+    float stdGyro[3] = {0, 0, 0};
+    float stdAcc[3] = {0, 0, 0};
     float gyroEnergy = 0.0f;
     for (size_t i = 0; i < n; i++) {
         for (int a = 0; a < 3; a++) {
             const float dg = static_cast<float>(window_[i].gyro[a]) - meanGyro[a];
             const float da = static_cast<float>(window_[i].acc[a]) - meanAcc[a];
-            varGyro[a] += dg * dg;
-            varAcc[a] += da * da;
+            stdGyro[a] += dg * dg;
+            stdAcc[a] += da * da;
             gyroEnergy += static_cast<float>(window_[i].gyro[a]) *
                           static_cast<float>(window_[i].gyro[a]);
         }
     }
     for (int a = 0; a < 3; a++) {
-        varGyro[a] = sqrtf(varGyro[a] / static_cast<float>(n));
-        varAcc[a] = sqrtf(varAcc[a] / static_cast<float>(n));
+        stdGyro[a] = sqrtf(stdGyro[a] / static_cast<float>(n));
+        stdAcc[a] = sqrtf(stdAcc[a] / static_cast<float>(n));
     }
 
-    out[0] = meanGyro[0];
-    out[1] = meanGyro[1];
-    out[2] = meanGyro[2];
-    out[3] = varGyro[0];
-    out[4] = varGyro[1];
-    out[5] = varGyro[2];
-    out[6] = meanAcc[0];
-    out[7] = meanAcc[1];
-    out[8] = meanAcc[2];
-    out[9] = varAcc[0];
-    out[10] = varAcc[1];
-    out[11] = varAcc[2];
-    out[12] = sqrtf(gyroEnergy / static_cast<float>(n));
+    out[0] = meanGyro[0] / 256.0f;
+    out[1] = meanGyro[1] / 256.0f;
+    out[2] = meanGyro[2] / 256.0f;
+    out[3] = stdGyro[0] / 256.0f;
+    out[4] = stdGyro[1] / 256.0f;
+    out[5] = stdGyro[2] / 256.0f;
+    out[6] = meanAcc[0] / 2048.0f;
+    out[7] = meanAcc[1] / 2048.0f;
+    out[8] = meanAcc[2] / 2048.0f;
+    out[9] = stdAcc[0] / 512.0f;
+    out[10] = stdAcc[1] / 512.0f;
+    out[11] = stdAcc[2] / 512.0f;
+    out[12] = sqrtf(gyroEnergy / static_cast<float>(n)) / 256.0f;
 
     const MlSample &latest = window_[(head_ + WindowSize - 1) % WindowSize];
-    out[13] = clampStick(latest.rc[0]);  // roll (placeholder; extend as needed)
+    out[13] = clampStick(latest.rc[0]);
+    out[14] = clampStick(latest.rc[1]);
+    out[15] = clampStick(latest.rc[2]);
+    out[16] = clampStick(latest.rc[3]);
 }
 
 MlResult MlEngine::infer() const {
+    MlResult result = {};
+    if (!ready() || model_ == nullptr) return result;
+
     float features[FeatureCount];
     extractFeatures(features);
-    MlResult result = {};
-    // Placeholder zero model; keep features referenced for future runtime.
-    (void)features;
+
+    int8_t inputQ[FeatureCount];
+    for (size_t i = 0; i < FeatureCount; i++) {
+        inputQ[i] = quantize(features[i], model_->inputScale, model_->inputZeroPoint);
+    }
+
+    int8_t hiddenQ[SHINOBI_ML_HIDDEN_SIZE];
+    if (model_->weightScale <= 0.0f) return result;
+    for (int h = 0; h < SHINOBI_ML_HIDDEN_SIZE; h++) {
+        int32_t acc = model_->b1[h];
+        for (size_t i = 0; i < FeatureCount; i++) {
+            acc += static_cast<int32_t>(model_->w1[h][i]) *
+                   static_cast<int32_t>(inputQ[i]);
+        }
+        float hidden = static_cast<float>(acc) * model_->inputScale * model_->weightScale;
+        if (hidden < 0.0f) hidden = 0.0f;  // ReLU
+        hiddenQ[h] = quantize(hidden, model_->hiddenScale, model_->hiddenZeroPoint);
+    }
+
+    for (int o = 0; o < SHINOBI_ML_OUTPUT_SIZE; o++) {
+        int32_t acc = model_->b2[o];
+        for (int h = 0; h < SHINOBI_ML_HIDDEN_SIZE; h++) {
+            acc += static_cast<int32_t>(model_->w2[o][h]) *
+                   static_cast<int32_t>(hiddenQ[h]);
+        }
+        const float out =
+            static_cast<float>(acc) * model_->hiddenScale * model_->weightScale;
+        int32_t us = static_cast<int32_t>(lroundf(out * model_->outputScale));
+        if (us > 32767) us = 32767;
+        if (us < -32768) us = -32768;
+        result.correction[o] = static_cast<int16_t>(us);
+    }
     return result;
 }

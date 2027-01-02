@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "config.h"
+#include "ml_model.h"
 
 // Raw sample fed into the inference pipeline (gyro/acc in MSP units, RC in us).
 struct MlSample {
@@ -18,8 +19,7 @@ struct MlResult {
     float confidence;
 };
 
-// Host-testable sliding-window feature extractor + placeholder inference.
-// Real TFLite Micro / ESP-DL model execution will be wired here in Fase 3.
+// Host-testable sliding-window feature extractor + quantized INT8 MLP runtime.
 class MlEngine {
 public:
     static constexpr size_t WindowSize = SHINOBI_ML_WINDOW_SAMPLES;
@@ -30,15 +30,21 @@ public:
     bool ready() const { return count_ >= WindowSize; }
     size_t count() const { return count_; }
 
-    // Features: mean/std gyro xyz, mean/std acc xyz, gyro RMS, 4 normalized sticks.
+    void setModel(const MlModel *model) { model_ = model ? model : &kDefaultMlModel; }
+    const MlModel *model() const { return model_; }
+
+    // Features (17, normalized ~[-4, 4]):
+    //  0..2 mean gyro X/Y/Z /256, 3..5 std gyro /256,
+    //  6..8 mean acc X/Y/Z /2048, 9..11 std acc /512,
+    //  12 gyro RMS /256, 13..16 normalized sticks R,P,Y,T.
     void extractFeatures(float out[FeatureCount]) const;
 
-    // Placeholder model: returns zero correction (safe echo mode) until a
-    // trained/quantized model is integrated.
+    // Quantized INT8 MLP: Input -> ReLU Hidden -> Output.
     MlResult infer() const;
 
 private:
     MlSample window_[WindowSize] = {};
     size_t head_ = 0;
     size_t count_ = 0;
+    const MlModel *model_ = &kDefaultMlModel;
 };

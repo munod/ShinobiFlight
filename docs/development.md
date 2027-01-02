@@ -13,7 +13,7 @@
 # Build firmware ESP32-S3 N16R8
 ~/.local/bin/pio run -e esp32-s3-devkitc-1
 
-# Testes unitários no host (9 testes; sem hardware)
+# Testes unitários no host (10 testes; sem hardware)
 ~/.local/bin/pio test -e native
 
 # Flash via UART CH343 do ESP32
@@ -24,7 +24,7 @@ stty -F /dev/shinobi-esp32 115200 raw -echo
 cat /dev/shinobi-esp32
 ```
 
-O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` (via `build_src_filter` no `platformio.ini`) e os headers em `include/`. Mantenha lógica testável no host livre de headers do Arduino; se adicionar outro `.cpp` testável, inclua-o em `build_src_filter`.
+O env `native` compila somente `src/stick_arbitrator.cpp`, `src/ml_engine.cpp` e `src/ml_model.cpp` (via `build_src_filter` no `platformio.ini`) e os headers em `include/`. Mantenha lógica testável no host livre de headers do Arduino; se adicionar outro `.cpp` testável, inclua-o em `build_src_filter`.
 
 ## Estrutura do firmware
 
@@ -48,7 +48,7 @@ O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` 
 - `arm`: estado detectado da chave de ARM (AUX1/rc index 4 ≥ 1700 µs).
 - `log`: número de amostras gravadas no buffer PSRAM (cresce a ~250/s quando `arm=1` ou `ovr=1`).
 - `c0`: contadores das tasks do Core 0 (`inferenceLoops`/`blackboxLoops`).
-- `ml`: tempo da última inferência placeholder em microssegundos (`inferenceUs`; ~15 µs).
+- `ml`: tempo da última inferência em microssegundos (`inferenceUs`; ~46–64 µs com o MLP INT8 de pesos neutros em bancada).
 - `sbus`: validade/frames do tap SBUS no GPIO4 (~112 frames/s com receiver energizado); `inv` polaridade em uso; `sb` sticks normalizados (R,P,Y,T) para comparar com o FC.
 - `rtt`: RTT MSP médio/máximo na janela de 1 s (µs) — em bancada ~2680/3700 µs.
 - `tick`: intervalo médio/máximo do `Task_MSP_Bridge` (µs) — alvo 4000 µs; em bancada máx ~4500–4700 µs.

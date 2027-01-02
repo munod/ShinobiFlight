@@ -403,10 +403,15 @@ void taskTinyMlInference(void *) {
         }
 
         portENTER_CRITICAL(&stateMux);
+#if SHINOBI_AI_ACTUATION_ENABLED
         shared.ai.roll = result.correction[0];
         shared.ai.pitch = result.correction[1];
         shared.ai.yaw = result.correction[2];
         shared.ai.throttle = result.correction[3];
+#else
+        // Shadow mode: compute inference/timing but do not actuate.
+        shared.ai = StickArbitrator::Correction{};
+#endif
         shared.inferenceUs = inferenceUs;
         shared.inferenceLoops++;
         portEXIT_CRITICAL(&stateMux);

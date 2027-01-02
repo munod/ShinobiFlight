@@ -169,15 +169,43 @@ void test_ml_engine_window_and_features() {
 
     float features[MlEngine::FeatureCount];
     engine.extractFeatures(features);
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f, features[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f / 256.0f, features[0]);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, features[3]);  // zero gyro variance
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2000.0f, features[8]);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2000.0f / 2048.0f, features[8]);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.0f, features[13]);  // centered roll
 
     const MlResult result = engine.infer();
     for (int i = 0; i < 4; i++) {
         TEST_ASSERT_EQUAL_INT16(0, result.correction[i]);
     }
+}
+
+void test_ml_engine_quantized_mlp() {
+    MlModel model = {};
+    model.weightScale = 1.0f;
+    model.inputScale = 1.0f;
+    model.hiddenScale = 1.0f;
+    model.outputScale = 1.0f;
+    model.w1[0][0] = 1;
+    model.w2[0][0] = 1;
+
+    MlEngine engine;
+    engine.setModel(&model);
+
+    MlSample sample = {};
+    sample.gyro[0] = 512;  // feature 0 = 512/256 = 2.0
+    sample.rc[0] = 1500;   // centered roll => feature 13 = 0
+    sample.rc[1] = 1500;
+    sample.rc[2] = 1500;
+    sample.rc[3] = 1500;
+    for (size_t i = 0; i < MlEngine::WindowSize; i++) engine.push(sample);
+    TEST_ASSERT_TRUE(engine.ready());
+
+    const MlResult result = engine.infer();
+    TEST_ASSERT_EQUAL_INT16(2, result.correction[0]);
+    TEST_ASSERT_EQUAL_INT16(0, result.correction[1]);
+    TEST_ASSERT_EQUAL_INT16(0, result.correction[2]);
+    TEST_ASSERT_EQUAL_INT16(0, result.correction[3]);
 }
 
 void test_sbus_decode_and_normalize() {
@@ -226,5 +254,6 @@ int main(int, char **) {
     RUN_TEST(test_msp_v2_set_text_encode);
     RUN_TEST(test_ml_engine_window_and_features);
     RUN_TEST(test_sbus_decode_and_normalize);
+    RUN_TEST(test_ml_engine_quantized_mlp);
     return UNITY_END();
 }

@@ -21,9 +21,9 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 - `MSP2_SET_TEXT`: envia mensagem customizada para o OSD (`SHINOBI OK` / `SHINOBI OVR`).
 - Watchdog TWDT configurado para **30 ms** nas tasks de tempo real.
 - **Fase 2 validada:** logger de telemetria em PSRAM (4 MB, 250 Hz, 24 B/amostra) gravando giro/aceleração + sticks quando armado (ou em bancada com override ativo) e Web UI em softAP somente quando desarmado; CSV baixado e validado (173.088 amostras, ~12 min, taxa 250 Hz fora 3 lacunas de pausa).
-- **Fase 3 (esqueleto):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras) e 14 features no `MlEngine`; inferência placeholder com saída zero na `Task_TinyML_Inference` (~15 µs por ciclo). Runtime TFLite Micro/ESP-DL e modelo treinado ainda não integrados.
+- **Fase 3 (runtime + esqueleto):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras), 17 features normalizadas e MLP INT8 nativo 17→16(ReLU)→4 (`MlModel`) no `MlEngine`, rodando na `Task_TinyML_Inference` em **shadow mode** (`SHINOBI_AI_ACTUATION_ENABLED=0`, `shared.ai` zero) com modelo placeholder neutro (~46–64 µs/ciclo). TFLite Micro/ESP-DL e modelo treinado ainda pendentes (`models/README.md`).
 - **SBUS raw (GPIO4):** tap SBUS invertido 100000 8E2 validado em bancada (~112 frames/s); durante MSP OVERRIDE os sticks do piloto vêm do SBUS bruto e batem com os canais do FC.
-- 9 testes unitários hospedeiros (arbitragem + MSP v1/v2 + ML + decodificação SBUS).
+- 10 testes unitários hospedeiros (arbitragem + MSP v1/v2 + ML + MLP quantizado + decodificação SBUS).
 
 ## Hardware de bancada
 
@@ -136,7 +136,8 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 │   └── troubleshooting.md         # Diagnóstico de falhas comuns
 ├── include/
 │   ├── config.h                   # Pinos, baudrate, deadbands, limites, OSD/TWDT, ML, Web UI
-│   ├── ml_engine.h                # Janela deslizante, features e stub de inferência
+│   ├── ml_engine.h                # Janela deslizante, 17 features e MLP INT8
+│   ├── ml_model.h                 # Estrutura do modelo quantizado INT8
 │   ├── msp_driver.h               # Transporte MSP não-bloqueante (fila FIFO)
 │   ├── msp_protocol.h             # Codecs MSPv1 e MSPv2 + CRC8 DVB-S2
 │   ├── stick_arbitrator.h         # Mistura piloto/IA com prioridade ao piloto
@@ -144,13 +145,16 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 │   └── web_ui.h                   # Task da Web UI/softAP
 ├── src/
 │   ├── main.cpp                   # Tasks FreeRTOS, logger, ML pipeline, OSD, TWDT
-│   ├── ml_engine.cpp              # Features + inferência placeholder
+│   ├── ml_engine.cpp              # Features + runtime MLP INT8
+│   ├── ml_model.cpp               # Modelo placeholder neutro (pesos zero)
 │   ├── msp_driver.cpp             # UART do FC e envio de frames
 │   ├── stick_arbitrator.cpp       # Implementação do árbitro de sticks
 │   ├── telemetry_log.cpp          # Buffer de telemetria em PSRAM
 │   └── web_ui.cpp                 # SoftAP + Web UI/CSV (somente desarmado)
+├── models/
+│   └── README.md                  # Formato do modelo e pipeline de treino (pendente)
 └── test/
-    └── test_arbitrator.cpp        # Testes Unity (arbitragem, MSP v1/v2, ML)
+    └── test_arbitrator.cpp        # Testes Unity (arbitragem, MSP, SBUS, ML/MLP)
 ```
 
 ## Limitações conhecidas
@@ -167,7 +171,7 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 - **Fase 1:** ponte MSP 250 Hz, arbitragem e base FreeRTOS — concluída/validada em bancada.
 - **Fase 2:** logger de telemetria em PSRAM + Web UI/download CSV — base implementada; faltam análise/coach e exportação compatível com analisadores.
 - **Fase 3:** esqueleto de janela/features/inferência pronto; próximo é integrar runtime/modelo e validação em bancada.
-- **Pré-voo assistido:** validar prioridade ao piloto com o tap SBUS em movimento e medir latência fim-a-fim.
+- **Pré-voo assistido:** validar prioridade automática com IA real e medir latência fim-a-fim (instrumentação soft já mede RTT MSP ~2,7 ms e tick 4,0 ms).
 - **Fases 2–5:** ver [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md#8-roteiro-de-desenvolvimento-milestones-para-o-opencode).
 
 ## Blog / Artigos

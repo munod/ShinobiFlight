@@ -44,11 +44,13 @@ Configuração relevante do FC:
 - Endpoints: `GET /`, `GET /api/status`, `GET /download.csv`, `POST /api/clear`.
 - **CSV validado em bancada** (download real): 7,2 MB, 173.088 amostras, 723,6 s; 11 colunas corretas; taxa exatamente 4,0 ms/250 Hz fora 3 lacunas (13 ms, 20,444 s, 10,852 s, provavelmente períodos com gravação desligada).
 
-### Fase 3 — TinyML (esqueleto)
+### Fase 3 — TinyML (runtime + esqueleto)
 - Fila circular de 64 amostras (`mlQueue`) alimentada pelo bridge a 250 Hz.
-- `MlEngine` com janela deslizante de 25 amostras (100 ms), 14 features (média/std de gyro XYZ e acc XYZ, RMS do gyro, roll normalizado).
-- `MlEngine::infer()` é stub zero-output (~15 µs/ciclo em bancada); `shared.ai` permanece zero (echo seguro).
-- Teste unitário de janela/features incluído; `ml_engine.cpp` compila no env `native`.
+- `MlEngine` com janela deslizante de 25 amostras (100 ms), 17 features normalizadas (gyro/acc mean+std, RMS do gyro, 4 sticks).
+- Runtime de MLP INT8 nativo 17→16 (ReLU)→4 (`MlModel` em `ml_model.h/.cpp`); modelo default neutro (pesos zero).
+- Shadow mode: `SHINOBI_AI_ACTUATION_ENABLED=0` mantém `shared.ai` zero; tempo de inferência ~46–64 µs/ciclo em bancada.
+- Testes de janela/features e MLP quantizado incluídos; `ml_engine.cpp`/`ml_model.cpp` compilam no env `native` (10 testes).
+- Ainda faltam: runtime TFLite Micro/ESP-DL (ou pipeline de treino próprio), modelo treinado com logs reais e validação de atuação/latência.
 
 ## Limitações conhecidas / riscos
 

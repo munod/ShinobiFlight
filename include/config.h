@@ -53,7 +53,10 @@
 // Fase 3: TinyML skeleton (sliding window of 25 samples = 100 ms at 250 Hz).
 #define SHINOBI_ML_WINDOW_SAMPLES 25
 #define SHINOBI_ML_QUEUE_SIZE 64
-#define SHINOBI_ML_FEATURE_COUNT 14
+#define SHINOBI_ML_FEATURE_COUNT 17
+// Safety: keep zero until a trained/validated model exists. When 0, inference
+// runs in shadow mode only and shared.ai stays zero.
+#define SHINOBI_AI_ACTUATION_ENABLED 0
 
 // Raw SBUS tap soldered to ESP32 GPIO4 (UART2 RX), 100000 8E2 inverted.
 // Validated on bench: inverted SBUS (FC serialrx_inverted=OFF, board inverter path).

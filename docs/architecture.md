@@ -113,14 +113,15 @@ Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` ret
 
 - O `Task_MSP_Bridge` publica cada amostra de 250 Hz (`MlSample`: `gyro[3]`, `acc[3]`, `rc[4]`) em uma fila circular de **64 amostras** (`mlQueue`, `mlWriteSeq`) sob seção crítica. Se o consumidor atrasar, as mais antigas são descartadas.
 - `Task_TinyML_Inference` (Core 0, ~4 ms) drena a fila, alimenta o `MlEngine` (`include/ml_engine.h`, `src/ml_engine.cpp`) e, quando a janela deslizante de **25 amostras (100 ms a 250 Hz)** está cheia:
-  - extrai **14 features**: média e desvio-padrão de gyro XYZ e acc XYZ, RMS do gyro e roll normalizado (placeholder);
-  - executa `MlEngine::infer()` — atualmente um **stub que retorna correção zero** (`shared.ai` permanece zero, modo echo seguro);
+  - extrai **17 features normalizadas**: média/desvio-padrão do gyro X/Y/Z (/256), média/desvio-padrão do acc X/Y/Z (/2048 e /512), RMS do gyro (/256) e sticks R/P/Y/T normalizados;
+  - executa um **MLP INT8 nativo 17→16 (ReLU)→4** (`MlModel` em `include/ml_model.h`, pesos em `src/ml_model.cpp`; modelo default neutro com pesos zero);
   - mede o tempo em µs e publica `inferenceUs`, `inferenceLoops` e `shared.ai`.
-- O heartbeat expõe `c0=<inferenceLoops>/<blackboxLoops>` e `ml=<inferenceUs>us` (~15 µs para o stub em bancada).
+- **Shadow mode:** `SHINOBI_AI_ACTUATION_ENABLED = 0` em `include/config.h` mantém `shared.ai` zerado mesmo que o modelo produza saída; a inferência roda apenas para cronometragem/validação até existir modelo treinado e validação de voo. O modelo placeholder leva ~46–64 µs/ciclo (alvo <3 ms).
+- O heartbeat expõe `c0=<inferenceLoops>/<blackboxLoops>` e `ml=<inferenceUs>us`.
 - Segurança: se o SBUS estiver inválido, `Task_Stick_Arbitrator` zera a correção de IA antes da arbitragem (não atua sem sticks brutos válidos).
 - Instrumentação de timing: o bridge mede RTT MSP (envio do request → parsing da resposta) e intervalo real do tick de 4 ms, publicados em janelas de 1 s no heartbeat (`rtt=avg/max tick=avg/max`, µs). Em bancada: RTT ~2,7 ms médio / ~3,7 ms máx; tick 4,0 ms médio / ~4,6 ms máx.
-- `src/ml_engine.cpp` é C++ puro, compilado também no env `native`, com teste de janela/features em `test/test_arbitrator.cpp`.
-- **Pendente:** integrar TFLite Micro/ESP-DL, carregar modelo `.tflite` (flash/LittleFS/PSRAM), definir contrato de saída (roll/pitch/yaw/throttle em µs), treinar/quantizar o modelo com logs coletados e validar em bancada. Nada atua em voo até o tap SBUS e a validação de latência.
+- `src/ml_engine.cpp` e `src/ml_model.cpp` são C++ puro, compilados também no env `native`, com testes de janela/features e MLP quantizado em `test/test_arbitrator.cpp`.
+- **Pendente:** integrar TFLite Micro/ESP-DL ou pipeline de treino próprio, gerar/substituir `kDefaultMlModel` por um modelo treinado com logs de voo, validar inferência real <3 ms e só então habilitar atuação após testes de prioridade/latência (ver `models/README.md`).
 
 ## Regras de segurança no código
 
