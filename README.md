@@ -17,11 +17,11 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 - MSP OVERRIDE configurado e validado em bancada (injeção artificial de +20 µs no roll confirmada de volta pelo FC; atualmente o firmware opera em modo echo, sem correção).
 - Tasks FreeRTOS:
   - Core 1: `Task_Stick_Arbitrator` (1 kHz, prio 24) e `Task_MSP_Bridge` (250 Hz, prio 20).
-  - Core 0: `Task_Debug` (1 Hz) e placeholders `Task_TinyML_Inference` / `Task_Blackbox_Logger`.
+  - Core 0: `Task_Debug` (1 Hz), `Task_WebUi`, `Task_TinyML_Inference` (MLP INT8 em shadow mode) e placeholder `Task_Blackbox_Logger`.
 - `MSP2_SET_TEXT`: envia mensagem customizada para o OSD (`SHINOBI OK` / `SHINOBI OVR`).
 - Watchdog TWDT configurado para **30 ms** nas tasks de tempo real.
 - **Fase 2 validada:** logger de telemetria em PSRAM (4 MB, 250 Hz, 24 B/amostra) gravando giro/aceleração + sticks quando armado (ou em bancada com override ativo) e Web UI em softAP somente quando desarmado; CSV baixado e validado (173.088 amostras, ~12 min, taxa 250 Hz fora 3 lacunas de pausa).
-- **Fase 3 (runtime + esqueleto):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras), 17 features normalizadas e MLP INT8 nativo 17→16(ReLU)→4 (`MlModel`) no `MlEngine`, rodando na `Task_TinyML_Inference` em **shadow mode** (`SHINOBI_AI_ACTUATION_ENABLED=0`, `shared.ai` zero) com modelo placeholder neutro (~46–64 µs/ciclo). TFLite Micro/ESP-DL e modelo treinado ainda pendentes (`models/README.md`).
+- **Fase 3 (runtime INT8):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras), 17 features normalizadas e MLP INT8 nativo 17→16(ReLU)→4 (`MlModel`) no `MlEngine`, rodando na `Task_TinyML_Inference` em **shadow mode** (`SHINOBI_AI_ACTUATION_ENABLED=0`, `shared.ai` zero) com modelo placeholder neutro (~46–64 µs/ciclo). TFLite Micro/ESP-DL e modelo treinado ainda pendentes (`models/README.md`).
 - **SBUS raw (GPIO4):** tap SBUS invertido 100000 8E2 validado em bancada (~112 frames/s); durante MSP OVERRIDE os sticks do piloto vêm do SBUS bruto e batem com os canais do FC.
 - 10 testes unitários hospedeiros (arbitragem + MSP v1/v2 + ML + MLP quantizado + decodificação SBUS).
 
@@ -83,7 +83,7 @@ Pré-requisito: PlatformIO instalado (`~/.local/bin/pio` neste ambiente).
 # Build do firmware
 ~/.local/bin/pio run -e esp32-s3-devkitc-1
 
-# Testes unitários no host (sem hardware) — 9 testes
+# Testes unitários no host (sem hardware) — 10 testes
 ~/.local/bin/pio test -e native
 
 # Gravar no ESP32-S3

@@ -1,4 +1,4 @@
-# Status do Projeto — Snapshot 2027-01-01
+# Status do Projeto — Snapshot 2027-01-02
 
 Documento de registro do estado atual, validações de bancada e pendências.
 
@@ -35,7 +35,7 @@ Configuração relevante do FC:
 - OSD: `MSP2_SET_TEXT` custom message 0 envia `SHINOBI OK` / `SHINOBI OVR` a cada 5 s ou na mudança de estado. Exibição depende de habilitar o elemento **Custom Message 0** no layout OSD do Betaflight.
 - TWDT reconfigurado para 30 ms (`trigger_panic=true`, `idle_core_mask=0`); apenas bridge e árbitro resetam o watchdog.
 - **Tap SBUS raw (GPIO4):** `SbusReceiver` invertido 100000 8E2, ~112 frames/s, canais batendo com FC (`sb=1501,1497,1500,1000`); usado como piloto durante MSP OVERRIDE.
-- 9 testes unitários hospedeiros passando (`pio test -e native`).
+- 10 testes unitários hospedeiros passando (`pio test -e native`), incluindo decodificação SBUS e MLP quantizado.
 
 ### Fase 2 — Telemetria e Web UI
 - Buffer de 4 MB em PSRAM (~174.762 amostras, ~11,6 min a 250 Hz), amostra compacta de 24 B (`timestampMs, gyro[3], acc[3], rc[4]`).
@@ -54,9 +54,9 @@ Configuração relevante do FC:
 
 ## Limitações conhecidas / riscos
 
-1. **Tap SBUS implementado**, mas ainda falta validar em bancada a prioridade automática com sticks em movimento durante override e o fallback sem SBUS; não voar com correção de IA ativa antes disso.
+1. **Tap SBUS implementado e validado ao vivo durante override** com sticks em movimento; falta validar a supressão automática com correção de IA real ativa (`shared.ai` ainda é zero) e o comportamento de fallback em voo — não voar com correção de IA antes disso.
 2. **Latência:** instrumentação soft em bancada mede RTT MSP ~2,7 ms médio / ~3,7 ms máx e tick do bridge 4,0 ms / máx ~4,6 ms; falta medir a latência fim-a-fim stick → saída do FC (<10 ms do PRD). Com override ativo a ocupação do UART a 230400 chega perto do limite (~95%).
-3. **TinyML incompleto:** sem runtime TFLite Micro/ESP-DL, sem modelo `.tflite`, sem treino/quantização e sem correção real (anti-propwash/snap-lock/shinobi save).
+3. **TinyML em andamento:** runtime INT8 MLP nativo 17→16→4 pronto em shadow mode com modelo neutro; faltam runtime TFLite Micro/ESP-DL (ou pipeline de treino), modelo treinado com logs reais e correções reais (anti-propwash/snap-lock/shinobi save).
 4. **SD card do FC** agora funciona (`SB16G`, FS Ready), mas blackbox do FC não está configurado/em uso.
 5. **Detecção de arm** aproximada pela chave AUX1 (não pelos arming flags do FC via MSP).
 6. **`Task_Blackbox_Logger` é placeholder**; a captura de amostras ocorre no bridge.
@@ -74,8 +74,10 @@ Configuração relevante do FC:
 - [ ] Avaliar subir baud para 460800/500000 e/ou otimizar tráfego MSP.
 
 ### P1 — Fase 3 TinyML
-- [ ] Integrar TFLite Micro ou ESP-DL na `Task_TinyML_Inference` com tensores na PSRAM.
-- [ ] Pasta `models/`, carregamento de `.tflite` (flash/LittleFS/PSRAM) e contrato de saída.
+- [x] Runtime de inferência INT8 nativo (MLP 17→16 ReLU→4) na `Task_TinyML_Inference`, em shadow mode (`SHINOBI_AI_ACTUATION_ENABLED=0`), ~46–64 µs/ciclo.
+- [ ] Integrar TFLite Micro ou ESP-DL (opcional/substituto) com tensores na PSRAM.
+- [x] Pasta `models/` e contrato de saída (`models/README.md`, `MlModel`).
+- [ ] Carregamento de modelo `.tflite`/pesos (flash/LittleFS/PSRAM) e pipeline de treino.
 - [ ] Treinar/quantizar modelo INT8 com logs coletados (janelas 50–100 ms).
 - [ ] Implementar Anti-Propwash, Snap-Lock, Shinobi Save, detecção de intenção (rewind) e perfis.
 - [ ] Validar <3 ms/ciclo real sem afetar 250 Hz do Core 1.
@@ -96,8 +98,8 @@ Configuração relevante do FC:
 - [ ] Experimentais: rewind/counter-pulse assist, câmera traseira.
 
 ### Infra / projeto
-- [x] Blog Jekyll bilíngue em `site/` + workflow GitHub Pages (artigo inaugural PT/EN).
-- [ ] Publicar próximos artigos de experimentos (Fase 2/3, tap SBUS, latência).
+- [x] Blog Jekyll bilíngue em `site/` + workflow GitHub Pages (artigos 01 e 02 em PT/EN).
+- [ ] Publicar próximos artigos de experimentos (logger/CSV, treino do modelo, latência fim-a-fim).
 - [x] SD card do FC funcionando (`SB16G`, FS Ready); opcional configurar blackbox do FC.
 - [ ] Melhorar detecção de arm via MSP_STATUS/arming flags.
 - [ ] CI (GitHub Actions) para build + testes nativos.

@@ -14,7 +14,7 @@ O ESP32-S3 atua como companion computer conectado ao Betaflight via MSP na UART6
 │                    │ UART GPIO17/18 @ 230400             │
 │ Core 0                                                    │
 │  Task_Debug (1 Hz)                                       │
-│  Task_TinyML_Inference (placeholder, Fase 3)             │
+│  Task_TinyML_Inference (MLP INT8, shadow mode)           │
 │  Task_Blackbox_Logger (placeholder, Fase 2)              │
 └──────────────────────────┬───────────────────────────────┘
                            │ UART6 (MSP)
@@ -33,7 +33,7 @@ O ESP32-S3 atua como companion computer conectado ao Betaflight via MSP na UART6
 | `Task_MSP_Bridge` | 1 | 20 | 4 ms (250 Hz) | Poll/parse MSP, requests `RAW_IMU`/`RC`, envia `SET_RAW_RC` se override, envia `MSP2_SET_TEXT` |
 | `Task_Debug` | 0 | 1 | 1000 ms | Heartbeat serial |
 | `Task_WebUi` | 0 | 1 | 20 ms (poll) | SoftAP + servidor HTTP somente desarmado |
-| `Task_TinyML_Inference` | 0 | 2 | 4 ms (~250 Hz) | Drena fila de amostras, alimenta `MlEngine` (janela 100 ms), extrai features e executa stub de inferência |
+| `Task_TinyML_Inference` | 0 | 2 | 4 ms (~250 Hz) | Drena fila, alimenta `MlEngine` (janela 100 ms), extrai 17 features e executa MLP INT8 em shadow mode |
 | `Task_Blackbox_Logger` | 0 | 1 | 1000 ms | Placeholder (contador `blackboxLoops`); captura de amostras é feita no bridge |
 
 Observações:
@@ -136,5 +136,5 @@ Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` ret
 
 1. Tap SBUS no ESP32 para leitura raw do piloto durante override (bloqueado por solda no momento).
 2. Aquisição/gravação de telemetria (Fase 2) e exportação via Web UI desarmado.
-3. Integração TFLite Micro/ESP-DL na `Task_TinyML_Inference` (Fase 3).
+3. Integrar TFLite Micro/ESP-DL (ou pipeline de treino próprio) ao runtime MLP já existente e gerar um modelo treinado (Fase 3).
 4. OSD/status mais ricos, câmera, crash sentinel e Web UI (Fase 4).
