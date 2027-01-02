@@ -2,6 +2,7 @@
 
 #include "ml_engine.h"
 #include "msp_protocol.h"
+#include "sbus_protocol.h"
 #include "stick_arbitrator.h"
 
 namespace {
@@ -179,6 +180,41 @@ void test_ml_engine_window_and_features() {
     }
 }
 
+void test_sbus_decode_and_normalize() {
+    uint16_t raw[SBUS_CHANNELS];
+    for (uint8_t i = 0; i < SBUS_CHANNELS; i++) raw[i] = 992;  // center-ish raw
+    raw[0] = 172;
+    raw[1] = 1811;
+    raw[2] = 992;
+    raw[3] = 172;
+
+    uint8_t frame[SBUS_FRAME_SIZE] = {};
+    frame[0] = SBUS_HEADER;
+    frame[24] = SBUS_FOOTER;
+    for (uint8_t i = 0; i < SBUS_CHANNELS; i++) {
+        const uint16_t bit = static_cast<uint16_t>(i) * 11u;
+        const uint8_t byteIdx = static_cast<uint8_t>(1u + (bit / 8u));
+        const uint8_t bitOff = static_cast<uint8_t>(bit % 8u);
+        const uint32_t v = static_cast<uint32_t>(raw[i]) << bitOff;
+        frame[byteIdx] |= static_cast<uint8_t>(v & 0xFF);
+        frame[byteIdx + 1] |= static_cast<uint8_t>((v >> 8) & 0xFF);
+        frame[byteIdx + 2] |= static_cast<uint8_t>((v >> 16) & 0xFF);
+    }
+    frame[23] = 0;
+
+    uint16_t decoded[SBUS_CHANNELS] = {};
+    TEST_ASSERT_TRUE(sbusDecodeFrame(frame, decoded));
+    for (uint8_t i = 0; i < SBUS_CHANNELS; i++) {
+        TEST_ASSERT_EQUAL_UINT16(raw[i], decoded[i]);
+    }
+    TEST_ASSERT_EQUAL_UINT16(1000, sbusRawToUs(172));
+    TEST_ASSERT_EQUAL_UINT16(2000, sbusRawToUs(1811));
+    TEST_ASSERT_EQUAL_UINT16(1500, sbusRawToUs(992));
+
+    frame[0] = 0x00;
+    TEST_ASSERT_FALSE(sbusDecodeFrame(frame, decoded));
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_override_disabled_passes_pilot_untouched);
@@ -189,5 +225,6 @@ int main(int, char **) {
     RUN_TEST(test_msp_v1_rejects_bad_checksum);
     RUN_TEST(test_msp_v2_set_text_encode);
     RUN_TEST(test_ml_engine_window_and_features);
+    RUN_TEST(test_sbus_decode_and_normalize);
     return UNITY_END();
 }

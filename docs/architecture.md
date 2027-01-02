@@ -63,11 +63,15 @@ Observações:
   ```
 - Enviar R,P,Y,T diretamente troca os canais no FC.
 
-### Feedback do override
+### Feedback do override e tap SBUS
 
-Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` retorna os valores sobrescritos para os canais mascarados, não os sticks brutos do receiver. O firmware atual segura os últimos valores conhecidos do piloto durante o override (`taskStickArbitrator`), o que serve para bancada/echo mas **não** garante prioridade ao piloto em voo.
+Enquanto o MSP OVERRIDE está ativo e os frames MSP estão frescos, `MSP_RC` retorna os valores sobrescritos para os canais mascarados, não os sticks brutos do receiver. Para resolver isso foi soldado um **tap SBUS no GPIO4** do ESP32 (UART2 RX, 100000 8E2 **invertido**).
 
-Solução planejada: ler o sinal **SBUS** do receiver em paralelo com uma UART livre do ESP32 (tap de um fio), mantendo o receiver ligado à UART1 do FC. Alternativas futuras: outra fonte de RC bruto ou arquitetura equivalente. Enquanto o tap não existir, não habilitar correções de IA em voo.
+- `SbusReceiver` (`include/sbus_receiver.h`, `src/sbus_receiver.cpp`) faz parse de frames de 25 bytes, decodifica 16 canais de 11 bits (`sbus_protocol.h`), valida header/footer, detecta failsafe/timeout e normaliza 172..1811 → 1000..2000 µs.
+- Com o FC em `map TAER1234`, o SBUS raw está em ordem T,A,E,R; o firmware mapeia para R,P,Y,T internos.
+- Com override ativo e SBUS válido, `Task_Stick_Arbitrator` usa os sticks do SBUS como piloto (prioridade ao piloto e base das correções), em vez de segurar o último `MSP_RC`.
+- Se o SBUS ficar inválido/expirar/não houver frames, o firmware faz fallback para os últimos valores do `MSP_RC` (apenas bancada; para voo assistido, considerar bloquear a atuação da IA sem SBUS válido).
+- Validação em bancada: ~112 frames/s, `sbus=1/... inv=1`, `sb=1501,1497,1500,1000` batendo com o roll `1501` do FC.
 
 ### MSP OVERRIDE no Betaflight 2026.12
 

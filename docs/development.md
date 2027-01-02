@@ -13,7 +13,7 @@
 # Build firmware ESP32-S3 N16R8
 ~/.local/bin/pio run -e esp32-s3-devkitc-1
 
-# Testes unitários no host (8 testes; sem hardware)
+# Testes unitários no host (9 testes; sem hardware)
 ~/.local/bin/pio test -e native
 
 # Flash via UART CH343 do ESP32
@@ -37,7 +37,7 @@ O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` 
 ## Heartbeat serial
 
 ```text
-[hb] bridge=250Hz ai=0 rx=~500/s imu=<n> rc=<n> drop=0 total=<n> fc=BTFL api=1.49 aux=<ch5>,<ch6>,<ch7>,<ch8>,<ch9> ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=<inference>/<blackbox>
+[hb] bridge=250Hz ai=0 rx=~500/s imu=<n> rc=<n> drop=0 total=<n> fc=BTFL api=1.49 aux=<ch5>,<ch6>,<ch7>,<ch8>,<ch9> ovr=0/1 arm=0/1 roll=base/sent/fb log=<samples> c0=<inference>/<blackbox> ml=<us> sbus=<valid>/<frames> inv=<0/1> bytes=<n> sb=R,P,Y,T
 ```
 
 - `rx` ~500/s: ~250 respostas de IMU + ~250 de RC.
@@ -49,6 +49,7 @@ O env `native` compila somente `src/stick_arbitrator.cpp` e `src/ml_engine.cpp` 
 - `log`: número de amostras gravadas no buffer PSRAM (cresce a ~250/s quando `arm=1` ou `ovr=1`).
 - `c0`: contadores das tasks do Core 0 (`inferenceLoops`/`blackboxLoops`).
 - `ml`: tempo da última inferência placeholder em microssegundos (`inferenceUs`; ~15 µs).
+- `sbus`: validade/frames do tap SBUS no GPIO4 (~112 frames/s com receiver energizado); `inv` polaridade em uso; `sb` sticks normalizados (R,P,Y,T) para comparar com o FC.
 
 ## Web UI (Fase 2)
 

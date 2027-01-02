@@ -54,3 +54,10 @@
 #define SHINOBI_ML_WINDOW_SAMPLES 25
 #define SHINOBI_ML_QUEUE_SIZE 64
 #define SHINOBI_ML_FEATURE_COUNT 14
+
+// Raw SBUS tap soldered to ESP32 GPIO4 (UART2 RX), 100000 8E2 inverted.
+// Validated on bench: inverted SBUS (FC serialrx_inverted=OFF, board inverter path).
+#define SHINOBI_SBUS_RX_PIN 4
+#define SHINOBI_SBUS_BAUD 100000
+#define SHINOBI_SBUS_INVERTED 1
+#define SHINOBI_SBUS_TIMEOUT_MS 150

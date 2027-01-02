@@ -22,7 +22,8 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 - Watchdog TWDT configurado para **30 ms** nas tasks de tempo real.
 - **Fase 2 validada:** logger de telemetria em PSRAM (4 MB, 250 Hz, 24 B/amostra) gravando giro/aceleração + sticks quando armado (ou em bancada com override ativo) e Web UI em softAP somente quando desarmado; CSV baixado e validado (173.088 amostras, ~12 min, taxa 250 Hz fora 3 lacunas de pausa).
 - **Fase 3 (esqueleto):** fila de 250 Hz, janela deslizante de 100 ms (25 amostras) e 14 features no `MlEngine`; inferência placeholder com saída zero na `Task_TinyML_Inference` (~15 µs por ciclo). Runtime TFLite Micro/ESP-DL e modelo treinado ainda não integrados.
-- 8 testes unitários hospedeiros (arbitragem + codecs MSP v1/v2 + janela/features ML).
+- **SBUS raw (GPIO4):** tap SBUS invertido 100000 8E2 validado em bancada (~112 frames/s); durante MSP OVERRIDE os sticks do piloto vêm do SBUS bruto e batem com os canais do FC.
+- 9 testes unitários hospedeiros (arbitragem + MSP v1/v2 + ML + decodificação SBUS).
 
 ## Hardware de bancada
 
@@ -31,7 +32,7 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 | Flight controller | `OMNIBUSF4SD` (STM32F405, MPU6000, OSD MAX7456, sem SD) |
 | Firmware FC | Betaflight **2026.12.2**, MSP API **1.49** |
 | Companion | ESP32-S3 N16R8 (8 MB PSRAM octal, 16 MB flash, USB-UART CH343) |
-| Receiver | SBUS na UART1 do FC (~111 Hz, bind OK) |
+| Receiver | SBUS na UART1 do FC (~111 Hz, bind OK); tap em GPIO4 do ESP32 |
 | Bateria de bancada | 3S (~11,9 V) |
 | Caminhos estáveis | `/dev/shinobi-fc` e `/dev/shinobi-esp32` (regra udev) |
 
@@ -41,6 +42,7 @@ Copiloto de borda (*edge AI*) para drones **FPV Freestyle 5"**, composto por uma
 |---|---|---|
 | GPIO17 (TX) | RX / `C07` | MSP para o FC (`MSP_SET_RAW_RC`, `MSP2_SET_TEXT`, requests) |
 | GPIO18 (RX) | TX / `C06` | Telemetria MSP (`MSP_RAW_IMU`, `MSP_RC`, respostas) |
+| GPIO4 (UART2 RX) | SBUS do receiver/FC | Tap SBUS raw (100000 8E2 invertido) para prioridade ao piloto |
 | 5V / GND | 5V / GND | Alimentação e referência comum |
 
 ## Configuração do Betaflight (2026.12+)
@@ -153,19 +155,19 @@ Outros comandos, acesso ao CLI do FC e regras udev: [`docs/development.md`](docs
 
 ## Limitações conhecidas
 
-- **Prioridade ao piloto durante override:** enquanto o MSP OVERRIDE está ativo, o `MSP_RC` do Betaflight retorna os canais sobrescritos (não os sticks brutos do receiver). Hoje o firmware mantém os últimos valores do piloto nessa janela — seguro apenas para bancada. A solução planejada é um *tap* do sinal SBUS do receiver em uma UART livre do ESP32 (pendente de solda) ou outra fonte raw equivalente.
+- **Prioridade ao piloto durante override:** o tap SBUS no GPIO4 já fornece os sticks brutos durante o override (`SbusReceiver`, frames ~112 Hz). Ainda falta validar em bancada a transição automática com sticks em movimento durante override e a latência fim-a-fim; se o SBUS ficar inválido, o firmware faz fallback para os últimos valores do `MSP_RC` (apenas bancada).
 - **Mapa RC do FC:** o FC está com `map TAER1234`; por isso o payload de `MSP_SET_RAW_RC` deve ir em ordem raw **T,A,E,R** (enquanto `MSP_RC` responde em ordem interna R,P,Y,T). Se o mapa do FC mudar, ajuste o firmware.
 - **OSD:** `MSP2_SET_TEXT` já é enviado, mas a mensagem só aparece se o elemento **Custom Message 0** estiver habilitado no OSD do Betaflight. `osd_custom_text_uart` é um recurso separado (UART dedicada) e não é usado.
 - **Watchdog/retorno ao receiver:** o TWDT reinicia o ESP32 em ~30 ms se as tasks travar; após o reset, os frames MSP param e o Betaflight volta aos canais do receiver quando a janela de frescura de 300 ms do override expira.
 - Ainda não implementados: runtime TFLite Micro/ESP-DL e modelo treinado (inferência atual retorna zero), exportação blackbox compatível com analisadores, coaching/reconhecimento de truques, câmera e crash sentinel.
-- **Cartão SD do FC** inserido, mas o Betaflight ainda reporta `SD-CARD: Startup failed`; o log atual usa a PSRAM do ESP32 (não depende do SD do FC).
+- **Cartão SD do FC** agora é detectado (`SB16G`, 16 GB, FS Ready); o log do ShinobiFlight continua usando a PSRAM do ESP32.
 
 ## Roadmap resumido
 
 - **Fase 1:** ponte MSP 250 Hz, arbitragem e base FreeRTOS — concluída/validada em bancada.
 - **Fase 2:** logger de telemetria em PSRAM + Web UI/download CSV — base implementada; faltam análise/coach e exportação compatível com analisadores.
 - **Fase 3:** esqueleto de janela/features/inferência pronto; próximo é integrar runtime/modelo e validação em bancada.
-- **Pré-voo assistido:** *tap* SBUS bruto no ESP32 (quando houver solda) e medição fim-a-fim de latência.
+- **Pré-voo assistido:** validar prioridade ao piloto com o tap SBUS em movimento e medir latência fim-a-fim.
 - **Fases 2–5:** ver [`docs/ShinobiFlight-PRD-v2.md`](docs/ShinobiFlight-PRD-v2.md#8-roteiro-de-desenvolvimento-milestones-para-o-opencode).
 
 ## Blog / Artigos

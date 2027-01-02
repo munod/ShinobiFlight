@@ -145,6 +145,7 @@ save
   * TWDT configurado para 30 ms; apenas `Task_MSP_Bridge` e `Task_Stick_Arbitrator` resetam o watchdog. Após reset do ESP32, a frescura de 300 ms do MSP Override no Betaflight controla o retorno aos canais do receiver.
   * Fase 2 (validada): logger em PSRAM de 4 MB grava amostras de 24 B (timestamp, giro, acelerômetro, 4 sticks) a 250 Hz quando armado ou em bancada com override ativo; Web UI em softAP (`ShinobiFlight`, IP 192.168.4.1) com download CSV/sumário/limpeza, desligando Wi‑Fi ao armar. CSV de bancada validado: 173.088 linhas, ~12 min, 250 Hz fora 3 pausas.
   * Fase 3 (esqueleto): fila de 64 amostras a 250 Hz, janela deslizante de 25 amostras (100 ms), 14 features e inferência placeholder com saída zero na `Task_TinyML_Inference` (~15 µs/ciclo). Runtime TFLite Micro/ESP-DL e modelo treinado ainda pendentes.
+  * Tap SBUS validado em bancada: GPIO4 (UART2 RX) lendo SBUS invertido 100000 8E2 (~112 Hz), canais raw T,A,E,R mapeados para R,P,Y,T; durante MSP OVERRIDE os sticks do piloto vêm do SBUS bruto em vez do `MSP_RC` sobrescrito.
 
 ---
 

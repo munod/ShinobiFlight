@@ -9,6 +9,7 @@
 #include "config.h"
 #include "ml_engine.h"
 #include "msp_driver.h"
+#include "sbus_receiver.h"
 #include "stick_arbitrator.h"
 #include "telemetry_log.h"
 #include "web_ui.h"
@@ -51,6 +52,13 @@ struct SharedState {
 
     MlSample mlQueue[SHINOBI_ML_QUEUE_SIZE];
     uint32_t mlWriteSeq;
+
+    bool sbusValid;
+    bool sbusFailsafe;
+    uint32_t sbusFrames;
+    uint32_t sbusBytes;
+    bool sbusInverted;
+    uint16_t sbusSticks[4];
 };
 
 portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
@@ -219,6 +227,8 @@ void taskMspBridge(void *) {
 
 void taskStickArbitrator(void *) {
     StickArbitrator arbitrator;
+    SbusReceiver sbus;
+    sbus.begin();
     StickArbitrator::Input pilot = {1500, 1500, 1500, 1000};
     bool overrideSwitch = false;
     bool armed = false;
@@ -260,6 +270,21 @@ void taskStickArbitrator(void *) {
             armed = rcCopy[SHINOBI_ARM_AUX_CHANNEL_INDEX] >= SHINOBI_ARM_ON_THRESHOLD_US;
         }
 
+        // While overriding, MSP_RC echoes our own injected channels for masked
+        // sticks. Read the raw SBUS tap instead so pilot priority and base
+        // values stay real.
+        sbus.poll();
+        const bool sbusNew = sbus.takeFrame();
+        const bool sbusOk = sbus.valid();
+        if (overrideSwitch && sbusOk) {
+            // FC map is TAER1234: SBUS raw order is T,A,E,R (throttle, roll,
+            // pitch, yaw); internal StickArbitrator order is R,P,Y,T.
+            pilot.roll = sbus.channelUs(1);
+            pilot.pitch = sbus.channelUs(2);
+            pilot.yaw = sbus.channelUs(3);
+            pilot.throttle = sbus.channelUs(0);
+        }
+
         const auto out = arbitrator.update(pilot, ai, overrideSwitch);
 
         portENTER_CRITICAL(&stateMux);
@@ -267,6 +292,16 @@ void taskStickArbitrator(void *) {
         shared.output = out;
         shared.overrideSwitch = overrideSwitch;
         shared.armed = armed;
+        shared.sbusValid = sbusOk;
+        shared.sbusFailsafe = sbus.failsafe();
+        shared.sbusFrames = sbus.frameCount();
+        shared.sbusBytes = sbus.byteCount();
+        shared.sbusInverted = sbus.inverted();
+        shared.sbusSticks[0] = sbus.channelUs(1);  // roll
+        shared.sbusSticks[1] = sbus.channelUs(2);  // pitch
+        shared.sbusSticks[2] = sbus.channelUs(3);  // yaw
+        shared.sbusSticks[3] = sbus.channelUs(0);  // throttle
+        (void)sbusNew;
         shared.pilotRollBase = pilot.roll;
         shared.sentRoll = out.channels.roll;
         shared.fbRoll = lastFcRoll;
@@ -341,7 +376,8 @@ void taskDebug(void *) {
         const bool linked = snap.gotVariant && snap.gotApiVersion;
         Serial.printf(
             "[hb] bridge=%dHz ai=%d rx=%lu/s imu=%lu rc=%lu drop=%lu total=%lu fc=%s api=%u.%u "
-            "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu ml=%luus\n",
+            "aux=%u,%u,%u,%u,%u ovr=%d arm=%d roll=%u/%u/%u log=%lu c0=%lu/%lu ml=%luus "
+            "sbus=%d/%lu inv=%d bytes=%lu sb=%u,%u,%u,%u\n",
             SHINOBI_BRIDGE_HZ, 0, static_cast<unsigned long>(rxRate),
             static_cast<unsigned long>(snap.rawImuFrames),
             static_cast<unsigned long>(snap.rcFrames),
@@ -359,7 +395,13 @@ void taskDebug(void *) {
             static_cast<unsigned long>(telemetryLog.sampleCount()),
             static_cast<unsigned long>(snap.inferenceLoops),
             static_cast<unsigned long>(snap.blackboxLoops),
-            static_cast<unsigned long>(snap.inferenceUs));
+            static_cast<unsigned long>(snap.inferenceUs),
+            snap.sbusValid ? 1 : 0, static_cast<unsigned long>(snap.sbusFrames),
+            snap.sbusInverted ? 1 : 0, static_cast<unsigned long>(snap.sbusBytes),
+            static_cast<unsigned>(snap.sbusSticks[0]),
+            static_cast<unsigned>(snap.sbusSticks[1]),
+            static_cast<unsigned>(snap.sbusSticks[2]),
+            static_cast<unsigned>(snap.sbusSticks[3]));
     }
 }
 

@@ -7,7 +7,7 @@
 | FC | `OMNIBUSF4SD` (AIRB), STM32F405 |
 | Firmware FC | Betaflight **2026.12.2**, MSP API **1.49** |
 | Sensores | Giro/acelerômetro MPU6000; OSD MAX7456 30×16 |
-| Armazenamento | Sem cartão SD inserido; `blackbox_device = NONE` |
+| Armazenamento | SD card `SB16G` 16 GB detectado (`SD-CARD: Ready`); `blackbox_device = NONE` |
 | Receiver | SBUS na UART1 do FC, bind OK (~111 Hz) |
 | Bateria de bancada | 3S (~11,9 V) |
 | Companion | ESP32-S3 N16R8 (rev v0.2, 8 MB PSRAM octal, 16 MB flash) |
@@ -32,6 +32,7 @@ O número `ttyACM*` muda quando o FC reinicia; use sempre os symlinks (ou `/dev/
 | `GND` | `GND` | Referência comum |
 | `GPIO 17` (UART1 TX) | RX `C07` | MSP para o FC (`MSP_SET_RAW_RC`, `MSP2_SET_TEXT`, requests) |
 | `GPIO 18` (UART1 RX) | TX `C06` | Respostas MSP (`MSP_RAW_IMU`, `MSP_RC`) |
+| `GPIO 4` (UART2 RX) | SBUS (tap) | Leitura raw do SBUS do receiver (100000 8E2 invertido) para prioridade ao piloto |
 
 Recursos da UART6 no target `OMNIBUSF4SD`: `SERIAL_TX 6 = C06`, `SERIAL_RX 6 = C07`, inverter `C08`. A UART6 não está compartilhada com os motores 1–4 (PB0/PB1/PA3/PA2).
 
@@ -83,6 +84,7 @@ save
 3. Com o CH9 em ~1500 µs, `ovr` deve ir para `1`. Com o CH9 em ~987 µs, `ovr` volta para `0`.
 4. Com override ativo, `roll=base/sent/fb` deve mostrar o feedback do FC. Em modo echo atual, os três valores coincidem (ex.: `1500/1500/1500`).
 5. Para exibir o texto de status no OSD, habilite o elemento **Custom Message 0** no layout do OSD no Betaflight Configurator. O firmware envia `SHINOBI OK` / `SHINOBI OVR` via `MSP2_SET_TEXT` a cada 5 s ou na troca de estado.
+6. Verifique o tap SBUS no heartbeat: `sbus=1/<frames> inv=1 bytes=<n> sb=roll,pitch,yaw,throttle`. Com o receiver alimentado (bateria conectada) e `map TAER1234`, os valores de `sb` devem bater com os canais do `MSP_RC` do FC (ex.: `roll=1501` e `sb=1501,1497,1500,1000`). Sem bateria o receiver fica sem alimentação (`RX rate: 0`, `RXLOSS`) e o GPIO4 não recebe SBUS.
 
 ## Segurança de bancada
 

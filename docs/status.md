@@ -8,12 +8,12 @@ Documento de registro do estado atual, validações de bancada e pendências.
 |---|---|
 | FC | `OMNIBUSF4SD` (STM32F405), Betaflight **2026.12.2**, MSP API **1.49** |
 | Sensores FC | Giro/acelerômetro MPU6000; OSD MAX7456 30×16 |
-| SD card FC | Inserido, mas ainda reporta `SD-CARD: Startup failed` / `blackbox_device = NONE` |
+| SD card FC | `SB16G` 16 GB detectado (`SD-CARD: Ready`); `blackbox_device = NONE` |
 | Receiver | SBUS na UART1, bind OK (~111 Hz) |
 | Bateria | 3S (~11,9 V) em bancada |
 | Companion | ESP32-S3 N16R8 (8 MB PSRAM, 16 MB flash), rev v0.2 |
 | Caminhos | `/dev/shinobi-fc` e `/dev/shinobi-esp32` (udev `/etc/udev/rules.d/99-shinobiflight.rules`) |
-| Ligação | ESP GPIO17 (TX) → FC UART6 RX `C07`; ESP GPIO18 (RX) ← FC UART6 TX `C06`; 115200 debug CH343 |
+| Ligação | ESP GPIO17 (TX) → FC UART6 RX `C07`; ESP GPIO18 (RX) ← FC UART6 TX `C06`; **GPIO4 (UART2 RX) ← tap SBUS**; 115200 debug CH343 |
 
 Configuração relevante do FC:
 - `msp_2_uart = UART6`, `msp_2_baud = 230400`, `serial_update_rate_hz = 500`
@@ -34,7 +34,8 @@ Configuração relevante do FC:
 - MSP OVERRIDE em modo echo validado; injeção artificial de +20 µs no roll confirmada via feedback do FC (`roll=1500/1520/1520`) e depois revertida.
 - OSD: `MSP2_SET_TEXT` custom message 0 envia `SHINOBI OK` / `SHINOBI OVR` a cada 5 s ou na mudança de estado. Exibição depende de habilitar o elemento **Custom Message 0** no layout OSD do Betaflight.
 - TWDT reconfigurado para 30 ms (`trigger_panic=true`, `idle_core_mask=0`); apenas bridge e árbitro resetam o watchdog.
-- 8 testes unitários hospedeiros passando (`pio test -e native`).
+- **Tap SBUS raw (GPIO4):** `SbusReceiver` invertido 100000 8E2, ~112 frames/s, canais batendo com FC (`sb=1501,1497,1500,1000`); usado como piloto durante MSP OVERRIDE.
+- 9 testes unitários hospedeiros passando (`pio test -e native`).
 
 ### Fase 2 — Telemetria e Web UI
 - Buffer de 4 MB em PSRAM (~174.762 amostras, ~11,6 min a 250 Hz), amostra compacta de 24 B (`timestampMs, gyro[3], acc[3], rc[4]`).
@@ -51,20 +52,20 @@ Configuração relevante do FC:
 
 ## Limitações conhecidas / riscos
 
-1. **Sem tap SBUS raw:** durante MSP OVERRIDE o `MSP_RC` devolve canais sobrescritos; o firmware segura os últimos sticks do piloto. Não voar com correção de IA ativa enquanto isso não for resolvido.
+1. **Tap SBUS implementado**, mas ainda falta validar em bancada a prioridade automática com sticks em movimento durante override e o fallback sem SBUS; não voar com correção de IA ativa antes disso.
 2. **Latência fim-a-fim não medida:** alvo do PRD <10 ms ainda não validado formalmente; há apenas taxas/períodos. Com override ativo a ocupação do UART a 230400 chega perto do limite (~95%).
 3. **TinyML incompleto:** sem runtime TFLite Micro/ESP-DL, sem modelo `.tflite`, sem treino/quantização e sem correção real (anti-propwash/snap-lock/shinobi save).
-4. **SD card do FC não inicializa** (`Startup failed`); blackbox do FC não está em uso.
+4. **SD card do FC** agora funciona (`SB16G`, FS Ready), mas blackbox do FC não está configurado/em uso.
 5. **Detecção de arm** aproximada pela chave AUX1 (não pelos arming flags do FC via MSP).
 6. **`Task_Blackbox_Logger` é placeholder**; a captura de amostras ocorre no bridge.
 7. **OSD Custom Message 0** não foi verificado visualmente em goggles (depende do elemento habilitado no layout).
-8. **Sem tap SBUS / sem dados em voo:** logs coletados até agora são estáticos de bancada.
+8. **Dados de voo:** logs coletados até agora são estáticos de bancada.
 
 ## Pendências priorizadas
 
 ### P0 — pré-voo assistido
-- [ ] Tap SBUS do receiver para UART livre do ESP32 e leitura raw dos sticks.
-- [ ] Prioridade absoluta ao piloto durante override (<5 ms) usando sticks brutos.
+- [x] Tap SBUS do receiver para UART livre do ESP32 (GPIO4) e leitura raw dos sticks.
+- [ ] Validar prioridade absoluta ao piloto durante override com sticks em movimento (e bloquear IA se SBUS inválido).
 - [ ] Medição fim-a-fim de latência (stick → FC → saída) e jitter; validar <10 ms.
 - [ ] Avaliar subir baud para 460800/500000 e/ou otimizar tráfego MSP.
 
@@ -93,7 +94,7 @@ Configuração relevante do FC:
 ### Infra / projeto
 - [x] Blog Jekyll bilíngue em `site/` + workflow GitHub Pages (artigo inaugural PT/EN).
 - [ ] Publicar próximos artigos de experimentos (Fase 2/3, tap SBUS, latência).
-- [ ] Resolver SD card do FC (testar FAT32/contato) se for usar blackbox do FC.
+- [x] SD card do FC funcionando (`SB16G`, FS Ready); opcional configurar blackbox do FC.
 - [ ] Melhorar detecção de arm via MSP_STATUS/arming flags.
 - [ ] CI (GitHub Actions) para build + testes nativos.
 - [ ] Definir licença e versionamento de releases.

@@ -49,10 +49,16 @@
 - Se a PSRAM falhar, o firmware faz fallback de 256 KB e imprime aviso; verifique o `platformio.ini` (`qio_opi`, `BOARD_HAS_PSRAM`).
 - Download CSV usa streaming em chunks; clientes simples devem aguardar o término da conexão.
 
+## SBUS raw no GPIO4 (`sbus=0/...`)
+
+- O receiver precisa estar alimentado: sem bateria no drone o FC fica em USB e o receiver sem energia (`RX rate: 0`, `RXLOSS`), então não há sinal SBUS no GPIO4.
+- Confirme `get serialrx_provider = SBUS`, `sbus_baud_fast = OFF` e `serialrx_inverted` conforme o ponto de solda (neste setup o tap em GPIO4 funciona com SBUS **invertido**: `SHINOBI_SBUS_INVERTED 1`).
+- O firmware faz auto-probe de polaridade enquanto `frames=0`; observe `inv=` e `bytes=` no heartbeat. Se `bytes` não crescer ao mexer o rádio, revise a solda/pad/terra comum.
+- Com `map TAER1234`, o SBUS raw vem em T,A,E,R; o heartbeat `sb=` mostra em R,P,Y,T normalizados. Compare com `MSP_RC` do FC (ex.: roll 1501 ≈ sb roll 1501).
+
 ## Cartão SD do FC
 
-- O cartão inserido no `OMNIBUSF4SD` ainda reporta `SD-CARD: Startup failed` (`sd_info`) e `blackbox_device = NONE`; o log do ShinobiFlight não depende do SD do FC (usa PSRAM do ESP32).
-- Tente cartão FAT32 menor/formatado corretamente e confira o contato; depois `sd_info` deve listar o cartão.
+- O cartão `SB16G` 16 GB foi detectado (`SD-CARD: Ready`). Se voltar a falhar, teste FAT32/contato; o log do ShinobiFlight não depende do SD do FC (usa PSRAM do ESP32).
 
 ## Permissão em `/dev/ttyACM*`
 
